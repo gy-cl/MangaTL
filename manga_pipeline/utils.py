@@ -1,23 +1,50 @@
 # -*- coding: utf-8 -*-
-"""图像辅助工具：读写、坐标裁剪、颜色/字体等通用函数。
+"""图像与排版辅助工具：读写、坐标裁剪、颜色/字体加载等通用函数。
 
-阶段 3 先提供流水线直接需要的图片读写与裁剪；
-阶段 4 将在此基础上补充字体加载与排版辅助。
+- 图片读写：``load_image`` / ``save_image``
+- 坐标处理：``crop_img`` / ``clamp_xyxy``
+- 色彩转换：``ensure_rgb``
+- 字体加载：``find_default_font`` / ``load_font``（嵌字用，支持 CJK）
 """
 
 from __future__ import annotations
 
 import os
+import glob
 import logging
 from typing import Optional, Tuple
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageFont
 
 logger = logging.getLogger(__name__)
 
 # 支持的图片扩展名
 IMAGE_EXTS = ('.png', '.jpg', '.jpeg', '.bmp', '.webp', '.tiff')
+
+# 支持嵌字的字体文件扩展名
+FONT_EXTS = ('.ttf', '.ttc', '.otf', '.otc')
+
+# 本项目内置字体目录（用户可放入任意 Unicode/CJK 字体）
+DEFAULT_FONT_DIR = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), 'fonts')
+
+# Windows 常见 CJK 系统字体（跨机器回退用）
+_WIN_SYSTEM_FONTS = [
+    r'C:\Windows\Fonts\msyh.ttc',      # 微软雅黑
+    r'C:\Windows\Fonts\msyhbd.ttc',    # 微软雅黑 Bold
+    r'C:\Windows\Fonts\simhei.ttf',    # 黑体
+    r'C:\Windows\Fonts\simsun.ttc',    # 宋体
+    r'C:\Windows\Fonts\Deng.ttf',      # 等线
+]
+
+# Linux/macOS 常见 CJK 字体
+_UNIX_SYSTEM_FONTS = [
+    '/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc',
+    '/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc',
+    '/System/Library/Fonts/PingFang.ttc',
+    '/Library/Fonts/Arial Unicode.ttf',
+]
 
 
 def load_image(path: str) -> np.ndarray:
@@ -98,3 +125,64 @@ def ensure_rgb(img: np.ndarray) -> np.ndarray:
     if img.shape[-1] == 4:
         return img[..., :3]
     return img
+
+
+# ---------------------------------------------------------------
+# 字体加载
+# ---------------------------------------------------------------
+
+def _fonts_in_dir(directory: str):
+    """列出目录下所有字体文件路径。"""
+    if not os.path.isdir(directory):
+        return []
+    out = []
+    for ext in FONT_EXTS:
+        out.extend(glob.glob(os.path.join(directory, '*' + ext)))
+        out.extend(glob.glob(os.path.join(directory, '**', '*' + ext)))
+    return out
+
+
+def find_default_font(preferred: str = '') -> Optional[str]:
+    """按优先级查找一个可用的字体文件路径。
+
+    优先级：
+        1. ``preferred``（通常是 ``config.font_path``，若存在）。
+        2. 包内 ``fonts/`` 目录下的第一个字体。
+        3. 系统常见 CJK 字体（Windows / Unix）。
+
+    Args:
+        preferred: 用户指定的字体路径（可为空）。
+
+    Returns:
+        字体文件绝对路径；找不到返回 ``None``。
+    """
+    if preferred and os.path.isfile(preferred):
+        return preferred
+
+    for fp in _fonts_in_dir(DEFAULT_FONT_DIR):
+        return fp
+
+    candidates = _WIN_SYSTEM_FONTS + _UNIX_SYSTEM_FONTS
+    for fp in candidates:
+        if os.path.isfile(fp):
+            return fp
+
+    return None
+
+
+def load_font(font_path: str, font_size: float) -> ImageFont.FreeTypeFont:
+    """加载 PIL 字体。
+
+    Args:
+        font_path: 字体文件路径。为空或文件不存在时回退到 PIL 默认位图字体。
+        font_size: 字号（像素）。
+
+    Returns:
+        PIL 字体对象。
+    """
+    if font_path and os.path.isfile(font_path):
+        try:
+            return ImageFont.truetype(font_path, int(font_size))
+        except OSError as e:
+            logger.warning('无法加载字体 %s: %s，回退默认字体', font_path, e)
+    return ImageFont.load_default()

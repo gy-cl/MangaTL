@@ -27,6 +27,13 @@ from .data_models import (
 )
 from .registry import Registry
 from .pipeline import TranslationPipeline, StageError, STAGE_NAMES
+from .renderer import (
+    RendererBase,
+    PILRenderer,
+    build_renderer,
+    wrap_text,
+    layout_lines,
+)
 
 __all__ = [
     'PipelineConfig',
@@ -41,4 +48,9 @@ __all__ = [
     'TranslationPipeline',
     'StageError',
     'STAGE_NAMES',
+    'RendererBase',
+    'PILRenderer',
+    'build_renderer',
+    'wrap_text',
+    'layout_lines',
 ]

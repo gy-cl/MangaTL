@@ -12,9 +12,9 @@
 - 通过 ``on_progress`` 回调上报每阶段进度（0-100）。
 
 渲染器（render）：
-- 通过 ``self.renderer`` 提供（渲染器接口见 ``renderer.py``，阶段 4 实现）。
-- 若渲染器未注入（``None``），回退为直接复制修复图，保证前四阶段可独立
-  端到端跑通；阶段 4 实现 ``renderer.py`` 后注入即可，无需改流水线主体。
+- 默认从 ``renderer.RENDERERS`` 注册表按 ``config.renderer`` 构建。
+- 可通过 ``renderer=`` 参数显式注入自定义渲染器。
+- 若渲染器不可用（``None``），回退为直接复制修复图。
 """
 
 from __future__ import annotations
@@ -34,6 +34,7 @@ from .modules import (
     INPAINTERS,
     build_module,
 )
+from .renderer import build_renderer
 from .utils import load_image, save_image
 
 logger = logging.getLogger(__name__)
@@ -79,8 +80,19 @@ class TranslationPipeline:
             INPAINTERS, self.config.inpainter,
             params=self.config.get_params('inpainter'), device=device)
 
-        # 渲染器（阶段 4 注入）；未注入则回退为复制修复图
-        self.renderer = renderer
+        # 渲染器：优先用外部注入；否则按 config 从注册表构建
+        if renderer is not None:
+            self.renderer = renderer
+        else:
+            try:
+                self.renderer = build_renderer(
+                    self.config.renderer,
+                    params=self.config.get_params('renderer'),
+                    font_path=self.config.font_path or None,
+                )
+            except Exception as e:  # noqa: BLE001
+                logger.warning('构建渲染器失败(%s)，render 将回退为复制修复图', e)
+                self.renderer = None
 
         # 初始化翻译语言
         self.set_language(self.config.translate_source,

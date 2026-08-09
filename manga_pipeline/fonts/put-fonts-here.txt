@@ -1,0 +1,9 @@
+把任意 Unicode/CJK 字体文件（.ttf/.ttc/.otf）放到本目录，
+嵌字渲染会自动使用本目录下的第一个字体，避免依赖系统字体差异。
+
+推荐字体：
+- 思源黑体 SourceHanSansSC-Regular.otf
+- NotoSansCJK / NotoSansSC
+- 微软雅黑 msyh.ttc（Windows 自带，也可直接放进来）
+
+若不放置字体，渲染器会回退到系统字体或 PIL 默认字体。
