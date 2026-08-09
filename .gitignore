@@ -24,6 +24,10 @@ env/
 output/
 *.log
 
+# git commit message 临时文件
+.git-commit-msg-tmp
+*_tmp*.txt
+
 # 测试缓存
 .pytest_cache/
 .coverage
