@@ -1,0 +1,12 @@
+# 可选依赖：接入真实模型时需要（按需安装，体积较大）
+# 安装示例：pip install -r requirements-optional.txt
+
+# 文本检测（DBNet/EAST 等，接入 modules/textdetector.py）
+opencv-python>=4.6
+
+# OCR 识别（PaddleOCR，接入 modules/ocr.py）
+# paddlepaddle            # CPU 版；GPU 版请参考 PaddlePaddle 官方安装
+# paddleocr>=2.7
+
+# 图像修复/抹字（LaMa，接入 modules/inpainter.py）
+# simple-lama-inpainting  # 封装了 LaMa-Fourier 的简易库

@@ -203,11 +203,11 @@ class TranslationPipeline:
             if self.renderer is not None:
                 page.out_img = self.renderer.render(page)
             else:
-                # 渲染器未注入：回退为复制修复图（阶段 4 将替换）
+                # 渲染器不可用（构建失败或未注入）：回退为复制修复图
                 page.out_img = (
                     page.inpainted.copy()
                     if page.inpainted is not None else page.img.copy())
-                logger.warning('renderer 未注入，使用回退复制；请接入 renderer.py')
+                logger.warning('renderer 不可用，回退为复制修复图')
             self._report(4, 100, 'render done')
         except Exception as e:  # noqa: BLE001
             raise StageError('render', 'text compositing failed') from e

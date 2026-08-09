@@ -39,8 +39,17 @@ class BaseModule(ABC):
         self._logger = logging.getLogger(self.__class__.__module__)
 
     def log(self, level: int, msg: str, *args) -> None:
-        """带类名的日志，避免刷屏。"""
-        self._logger.log(level, '[%s] %s', self.__class__.__name__, msg, *args)
+        """带类名的日志，避免刷屏。
+
+        先完成 ``msg % args`` 的内部格式化（若提供 args），再交给 logger，
+        避免 msg 本身含占位符时与 logging 的惰性格式化冲突。
+        """
+        if args:
+            try:
+                msg = msg % args
+            except (TypeError, ValueError):
+                pass  # 格式化失败时保留原始 msg
+        self._logger.log(level, '[%s] %s', self.__class__.__name__, msg)
 
     # 参数便捷访问
     def get_param(self, key: str, default: Any = None) -> Any:
