@@ -248,6 +248,9 @@ class Page:
     mask: Optional[np.ndarray] = None
     blk_list: List[TextBlock] = field(default_factory=list)
     inpainted: Optional[np.ndarray] = None
+    out_img: Optional[np.ndarray] = None      # 最终嵌字结果图
+    source_lang: str = '日本語'                # 源语言（流水线运行前由 pipeline 设置）
+    target_lang: str = '简体中文'              # 目标语言
     file_path: str = ''
 
     @property

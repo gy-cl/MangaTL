@@ -38,8 +38,7 @@ class DummyTextDetector(TextDetectorBase):
             blk = TextBlock(
                 xyxy=[x1, y1, x2, y2],
                 text=[],
-                language=page.config_source_lang
-                if hasattr(page, 'config_source_lang') else 'unknown',
+                language=page.source_lang,
                 det_model='dummy',
             )
             # 蒙版：把该区域标记为文本（255）

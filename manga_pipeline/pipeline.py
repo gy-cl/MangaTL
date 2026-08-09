@@ -1,0 +1,258 @@
+# -*- coding: utf-8 -*-
+"""核心翻译流水线编排器。
+
+``TranslationPipeline`` 负责把五个阶段串成一条同步、顺序执行的流水线：
+    导入图片 -> 文本检测 -> OCR 识别 -> 机器翻译 -> 图像修复(抹字) -> 文字合成(嵌字) -> 保存
+
+设计要点（借鉴 BallonsTranslator 的模块注册 + 基类接口风格）：
+- 持有 ``config`` 与四个阶段模块实例，按 ``config.stage_enabled(idx)``
+  开关顺序调用；嵌字（render）视为流水线最后一步。
+- 各阶段就地在 ``Page`` 上读写，阶段间低耦合、可独立替换。
+- 阶段失败时抛出带阶段名的异常，并保留已产出的中间结果便于定位。
+- 通过 ``on_progress`` 回调上报每阶段进度（0-100）。
+
+渲染器（render）：
+- 通过 ``self.renderer`` 提供（渲染器接口见 ``renderer.py``，阶段 4 实现）。
+- 若渲染器未注入（``None``），回退为直接复制修复图，保证前四阶段可独立
+  端到端跑通；阶段 4 实现 ``renderer.py`` 后注入即可，无需改流水线主体。
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+from typing import Callable, Optional
+
+import numpy as np
+
+from .config import PipelineConfig
+from .data_models import Page
+from .modules import (
+    TEXTDETECTORS,
+    OCR,
+    TRANSLATORS,
+    INPAINTERS,
+    build_module,
+)
+from .utils import load_image, save_image
+
+logger = logging.getLogger(__name__)
+
+# 阶段名称（用于日志 / 进度回调 / 异常信息）
+STAGE_NAMES = ('detect', 'ocr', 'translate', 'inpaint', 'render')
+
+# 阶段开关属性与索引的映射（detect/ocr/translate/inpaint 受开关控制，render 恒执行）
+_SWITCH_ATTR = ('enable_detect', 'enable_ocr', 'enable_translate', 'enable_inpaint')
+
+
+class StageError(RuntimeError):
+    """携带阶段名的流水线异常，便于定位失败发生在哪一步。"""
+
+    def __init__(self, stage: str, message: str, *args):
+        self.stage = stage
+        super().__init__(f'[stage={stage}] {message}', *args)
+
+
+class TranslationPipeline:
+    """五阶段漫画翻译流水线。"""
+
+    def __init__(self, config: Optional[PipelineConfig] = None,
+                 device: str = 'cpu',
+                 renderer: Optional[object] = None,
+                 on_progress: Optional[Callable[[int, float, str], None]] = None) -> None:
+        self.config = config if config is not None else PipelineConfig()
+        self.device = device
+        # 阶段进度回调：on_progress(stage_idx, percent, message)
+        self.on_progress = on_progress
+
+        # 构建四个阶段模块（从注册表按 config 选型实例化）
+        self.detector = build_module(
+            TEXTDETECTORS, self.config.textdetector,
+            params=self.config.get_params('textdetector'), device=device)
+        self.ocr_engine = build_module(
+            OCR, self.config.ocr,
+            params=self.config.get_params('ocr'), device=device)
+        self.translator = build_module(
+            TRANSLATORS, self.config.translator,
+            params=self.config.get_params('translator'), device=device)
+        self.inpainter = build_module(
+            INPAINTERS, self.config.inpainter,
+            params=self.config.get_params('inpainter'), device=device)
+
+        # 渲染器（阶段 4 注入）；未注入则回退为复制修复图
+        self.renderer = renderer
+
+        # 初始化翻译语言
+        self.set_language(self.config.translate_source,
+                          self.config.translate_target)
+
+    # ---------------------------------------------------------------
+    # 语言控制
+    # ---------------------------------------------------------------
+
+    def set_language(self, source: str, target: str) -> None:
+        """切换源语言与目标语言（驱动翻译阶段）。"""
+        self.config.translate_source = source
+        self.config.translate_target = target
+        self.translator.set_source(source)
+        self.translator.set_target(target)
+        logger.info('set_language: %s -> %s', source, target)
+
+    # ---------------------------------------------------------------
+    # 输入输出
+    # ---------------------------------------------------------------
+
+    def load_image(self, path: str) -> Page:
+        """导入单张图片，返回携带图片与语言信息的 Page。"""
+        img = load_image(path)
+        page = Page(img=img, file_path=path,
+                    source_lang=self.config.translate_source,
+                    target_lang=self.config.translate_target)
+        return page
+
+    # ---------------------------------------------------------------
+    # 主流程：五阶段编排
+    # ---------------------------------------------------------------
+
+    def process(self, page: Page) -> Page:
+        """按阶段开关顺序执行五阶段流水线，返回处理后的 Page。"""
+        # 把语言同步到 Page（供各阶段读取，如 detector 给块打语言）
+        page.source_lang = self.config.translate_source
+        page.target_lang = self.config.translate_target
+
+        if not self.config.all_stages_disabled():
+            self.detect(page)
+        self.ocr(page)
+        self.translate(page)
+        self.inpaint(page)
+        self.render(page)
+        return page
+
+    # ---------------------------------------------------------------
+    # 各阶段（供外部按需单独调用；内部编排调用）
+    # ---------------------------------------------------------------
+
+    def detect(self, page: Page) -> None:
+        if not self.config.stage_enabled(0):
+            page.mask = np.zeros(page.img.shape[:2], dtype=np.uint8)
+            page.blk_list = []
+            self._report(0, 100, 'skip detect')
+            return
+        try:
+            self._report(0, 0, 'detect start')
+            mask, blk_list = self.detector.detect(page.img, page)
+            page.mask = mask
+            page.blk_list = blk_list or []
+            self._report(0, 100, f'detect done: {len(page.blk_list)} blocks')
+        except Exception as e:  # noqa: BLE001
+            raise StageError('detect', 'text detection failed') from e
+
+    def ocr(self, page: Page) -> None:
+        if not self.config.stage_enabled(1) or page.blk_list is None or not page.blk_list:
+            self._report(1, 100, 'skip ocr')
+            return
+        try:
+            self._report(1, 0, 'ocr start')
+            self.ocr_engine.run_ocr(page.img, page.blk_list)
+            self._report(1, 100, 'ocr done')
+        except Exception as e:  # noqa: BLE001
+            raise StageError('ocr', 'OCR failed') from e
+
+    def translate(self, page: Page) -> None:
+        if not self.config.stage_enabled(2) or page.blk_list is None or not page.blk_list:
+            self._report(2, 100, 'skip translate')
+            return
+        try:
+            self._report(2, 0, 'translate start')
+            self.translator.translate_textblk_lst(page.blk_list)
+            self._report(2, 100, 'translate done')
+        except Exception as e:  # noqa: BLE001
+            raise StageError('translate', 'translation failed') from e
+
+    def inpaint(self, page: Page) -> None:
+        if not self.config.stage_enabled(3):
+            page.inpainted = page.img.copy()
+            self._report(3, 100, 'skip inpaint')
+            return
+        try:
+            self._report(3, 0, 'inpaint start')
+            page.inpainted = self.inpainter.inpaint(
+                page.img, page.mask if page.mask is not None
+                else np.zeros(page.img.shape[:2], dtype=np.uint8),
+                page.blk_list or [])
+            self._report(3, 100, 'inpaint done')
+        except Exception as e:  # noqa: BLE001
+            raise StageError('inpaint', 'inpainting failed') from e
+
+    def render(self, page: Page) -> None:
+        """文字合成（嵌字）：在修复图上绘制译文。"""
+        try:
+            self._report(4, 0, 'render start')
+            if self.renderer is not None:
+                page.out_img = self.renderer.render(page)
+            else:
+                # 渲染器未注入：回退为复制修复图（阶段 4 将替换）
+                page.out_img = (
+                    page.inpainted.copy()
+                    if page.inpainted is not None else page.img.copy())
+                logger.warning('renderer 未注入，使用回退复制；请接入 renderer.py')
+            self._report(4, 100, 'render done')
+        except Exception as e:  # noqa: BLE001
+            raise StageError('render', 'text compositing failed') from e
+
+    # ---------------------------------------------------------------
+    # 保存中间产物与结果
+    # ---------------------------------------------------------------
+
+    def save_results(self, page: Page, out_dir: str,
+                     save_mask: bool = True, save_inpainted: bool = True,
+                     save_blocks: bool = True) -> dict:
+        """保存中间产物与最终结果，返回保存路径字典。
+
+        Args:
+            page: 处理后的 Page。
+            out_dir: 输出目录。
+            save_mask / save_inpainted / save_blocks: 是否保存蒙版/修复图/文本块 JSON。
+
+        Returns:
+            dict: {'result', 'mask', 'inpainted', 'blocks'} 各路径。
+        """
+        os.makedirs(out_dir, exist_ok=True)
+        base = os.path.splitext(os.path.basename(page.file_path or 'page'))[0]
+        paths = {'result': '', 'mask': '', 'inpainted': '', 'blocks': ''}
+
+        result_path = os.path.join(out_dir, base + '_translated.png')
+        save_image(page.out_img, result_path)
+        paths['result'] = result_path
+
+        if save_mask and page.mask is not None:
+            mask_path = os.path.join(out_dir, base + '_mask.png')
+            save_image(page.mask, mask_path)
+            paths['mask'] = mask_path
+
+        if save_inpainted and page.inpainted is not None:
+            ip_path = os.path.join(out_dir, base + '_inpainted.png')
+            save_image(page.inpainted, ip_path)
+            paths['inpainted'] = ip_path
+
+        if save_blocks:
+            import json
+            blocks_path = os.path.join(out_dir, base + '_blocks.json')
+            with open(blocks_path, 'w', encoding='utf-8') as f:
+                json.dump(page.blk_list_to_dicts(), f,
+                          ensure_ascii=False, indent=2)
+            paths['blocks'] = blocks_path
+
+        logger.info('save_results: %s', paths)
+        return paths
+
+    # ---------------------------------------------------------------
+    # 辅助
+    # ---------------------------------------------------------------
+
+    def _report(self, stage_idx: int, percent: float, message: str) -> None:
+        if self.on_progress is not None:
+            try:
+                self.on_progress(stage_idx, percent, message)
+            except Exception:  # noqa: BLE001
+                logger.warning('on_progress callback raised', exc_info=True)

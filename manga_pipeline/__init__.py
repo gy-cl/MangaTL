@@ -6,8 +6,15 @@
 
     load_image -> detect -> ocr -> translate -> inpaint -> render -> save
 
-阶段 1 仅导出基础模块（配置、数据模型、注册表）。
-模块与流水线编排将在后续阶段补充。
+典型用法::
+
+    from manga_pipeline import PipelineConfig, TranslationPipeline
+
+    pipe = TranslationPipeline(PipelineConfig(translate_source='日本語',
+                                              translate_target='简体中文'))
+    page = pipe.load_image('input.png')
+    pipe.process(page)
+    pipe.save_results(page, 'output/')
 """
 
 from .config import PipelineConfig, LANGMAP_GLOBAL, lang_code
@@ -19,6 +26,7 @@ from .data_models import (
     LineSpacingType,
 )
 from .registry import Registry
+from .pipeline import TranslationPipeline, StageError, STAGE_NAMES
 
 __all__ = [
     'PipelineConfig',
@@ -30,4 +38,7 @@ __all__ = [
     'TextAlignment',
     'LineSpacingType',
     'Registry',
+    'TranslationPipeline',
+    'StageError',
+    'STAGE_NAMES',
 ]
