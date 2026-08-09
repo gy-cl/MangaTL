@@ -19,10 +19,14 @@ env/
 .idea/
 *.swp
 *.swo
+.codebuddy/
 
 # 输出产物（图片、中间结果、日志）
 output/
 *.log
+
+# 模型权重（由 scripts/download_models.py 下载，体积大不入库）
+manga_pipeline/models/
 
 # git commit message 临时文件
 .git-commit-msg-tmp

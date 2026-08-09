@@ -1,25 +1,30 @@
 # -*- coding: utf-8 -*-
-"""OCR 模块：内置一个轻量占位实现。
+"""OCR 模块：占位实现 + PaddleOCR v6 ONNX 真实识别。
 
-占位实现 ``DummyOCR``：
-- 不真实识别，仅为每个文本块填充一个占位文本。
-- 通过 ``params['placeholder']`` 控制占位文本内容（默认 'SAMPLE'）。
-- 通过 ``params['fill_text']``（默认 True）控制是否填充。
-  （设为 False 时保持空文本，便于测试「空文本块容错」。）
+- ``DummyOCR``：占位，填充占位文本，零依赖跑通流水线。
+- ``PaddleOCRV6``：真实识别，基于 PaddleOCR v6 的 ONNX 识别模型
+  （SVTR_LCNet），仅识别（recognition-only），需外部文本检测提供坐标。
+  依赖：onnxruntime、pyyaml、opencv-python。
 
-后续接入真实模型（如 PaddleOCR）时：
-    1. 安装 ``requirements-optional.txt`` 中的相关依赖。
-    2. 新增一个继承 ``OCRBase`` 的子类，在 ``run_ocr`` 中逐块裁剪
-       并调用 PaddleOCR 识别，就地写入 ``blk.text``。
-    3. 在 ``__init__.py`` 注册即可。
+权重：需先运行 ``scripts/download_models.py`` 下载 ``inference.onnx`` 与
+``inference.yml`` 到 ``models/PP-OCRv6_medium_rec_onnx/``（见 README）。
 """
 
 from __future__ import annotations
 
+import os
+from typing import Optional
+
 import numpy as np
 
 from .base import OCRBase
+from .ocr_utils import TextRecognizer, write_dict_from_yaml
 from ..data_models import Page, TextBlock
+
+# 模型目录（与 scripts/download_models.py 保持一致）
+_DEFAULT_MODEL_DIR = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    'models', 'PP-OCRv6_medium_rec_onnx')
 
 
 class DummyOCR(OCRBase):
@@ -47,8 +52,109 @@ class DummyOCR(OCRBase):
         self.log(20, 'ocr: %d 个文本块填充占位', len(blk_list))
 
 
+class PaddleOCRV6(OCRBase):
+    """PaddleOCR v6 ONNX 识别器（识别专用）。
+
+    Args:
+        model_dir: 模型目录（含 inference.onnx 与 inference.yml），
+            默认 ``manga_pipeline/models/PP-OCRv6_medium_rec_onnx/``。
+        rec_batch_num: 推理批大小。
+        device: 'cpu' 或 'cuda'（默认 cpu）。
+    """
+
+    def __init__(self, params: Optional[dict] = None, device: str = 'cpu'):
+        super().__init__(params, device)
+        self._recognizer = None
+
+    def _load_recognizer(self) -> TextRecognizer:
+        """加载（或首次构建）识别器。"""
+        if self._recognizer is not None:
+            return self._recognizer
+
+        model_dir = self.get_param('model_dir') or _DEFAULT_MODEL_DIR
+        onnx_path = os.path.join(model_dir, 'inference.onnx')
+        yaml_path = os.path.join(model_dir, 'inference.yml')
+        dict_path = os.path.join(model_dir, 'ppocrv6_dict_proper.txt')
+
+        if not os.path.exists(onnx_path):
+            raise FileNotFoundError(
+                f'未找到 PaddleOCR v6 模型 {onnx_path}。请先运行 '
+                '`python scripts/download_models.py` 下载（见 README）。')
+
+        # 用 yaml 生成字典（若尚未生成）
+        if (not os.path.exists(dict_path) or os.path.getsize(dict_path) == 0) \
+                and os.path.exists(yaml_path):
+            write_dict_from_yaml(yaml_path, dict_path)
+
+        self._recognizer = TextRecognizer(
+            model_path=onnx_path,
+            dict_path=dict_path,
+            rec_image_shape=self.get_param('rec_image_shape', '3,48,320'),
+            rec_batch_num=int(self.get_param('rec_batch_num', 6)),
+            drop_score=float(self.get_param('drop_score', 0.5)),
+            device=self.device,
+        )
+        return self._recognizer
+
+    def _crop_blk(self, img: np.ndarray, blk: TextBlock) -> Optional[np.ndarray]:
+        """从 RGB 图按文本块裁剪 BGR crop（识别模型要求 BGR）。"""
+        h, w = img.shape[:2]
+        x1, y1 = max(0, blk.x1), max(0, blk.y1)
+        x2, y2 = min(w, blk.x2), min(h, blk.y2)
+        if x2 <= x1 or y2 <= y1:
+            return None
+        crop = img[y1:y2, x1:x2].copy()
+        if crop.size == 0:
+            return None
+        # RGB -> BGR
+        bgr = crop[:, :, ::-1]
+        return bgr
+
+    def run_ocr(self, img: np.ndarray, blk_list: list) -> None:
+        if not blk_list:
+            return
+        try:
+            rec = self._load_recognizer()
+        except Exception as e:  # noqa: BLE001
+            self.log(40, 'OCR 模型加载失败，跳过识别: %s', e)
+            return
+
+        # 收集所有有效裁剪
+        crops = []
+        crop_to_blk = []
+        h, w = img.shape[:2]
+        for idx, blk in enumerate(blk_list):
+            if not isinstance(blk, TextBlock):
+                continue
+            if blk.width <= 0 or blk.height <= 0:
+                continue
+            if blk.x1 < 0 or blk.y1 < 0 or blk.x2 > w or blk.y2 > h:
+                continue
+            crop = self._crop_blk(img, blk)
+            if crop is not None:
+                crops.append(crop)
+                crop_to_blk.append(idx)
+
+        if not crops:
+            return
+
+        results = rec(crops)
+        # 回填到各块
+        for blk_idx, (text, score) in zip(crop_to_blk, results):
+            blk = blk_list[blk_idx]
+            if text and score >= float(self.get_param('drop_score', 0.5)):
+                blk.text = [text]
+                blk.ocr_model = 'ppv6_onnx'
+            else:
+                blk.text = []
+
+        recognized = sum(1 for b in blk_list if b.text)
+        self.log(20, 'ocr: %d 个文本块识别（ppv6_onnx）', recognized)
+
+
 # 注册到注册表
 from ..registry import Registry  # noqa: E402
 
 OCR: Registry = Registry('OCR')
 OCR.register_module(name='dummy')(DummyOCR)
+OCR.register_module(name='ppv6_onnx')(PaddleOCRV6)

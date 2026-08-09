@@ -1,3 +1,6 @@
 # manga_pipeline 核心依赖（零重型模型，即可端到端跑通流水线）
 numpy>=1.24
 Pillow>=9.5
+
+# 真实翻译（GoogleTranslator）
+requests>=2.28

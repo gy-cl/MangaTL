@@ -37,6 +37,40 @@ python -m manga_pipeline.main -i page.png --src English --tgt 简体中文 -o re
 python -m manga_pipeline.main -i page.png --no-translate --no-inpaint
 ```
 
+### 2.5 真实模型演示（Google 翻译 + PaddleOCR）
+
+默认占位模块即可跑通链路（译文为复制原文）。要看到**真实识别 + 真实翻译**：
+
+```bash
+# 装依赖
+pip install onnxruntime pyyaml opencv-python requests
+
+# 下载 OCR 模型权重
+python scripts/download_models.py --models ppocr
+
+# 用真实 OCR + 真实翻译跑一张漫画
+python -m manga_pipeline.main -i page.png --src 日本語 --tgt 简体中文 -o real_out/
+#   并在 config 里把 ocr 设为 ppv6_onnx、translator 设为 google
+#   （或直接用下方代码方式指定）
+```
+
+代码方式（推荐，便于确认选型）：
+
+```python
+from manga_pipeline import PipelineConfig, TranslationPipeline
+
+cfg = PipelineConfig(
+    ocr='ppv6_onnx',            # 真实 OCR（需已下载模型）
+    translator='google',        # 真实翻译（需网络）
+    translate_source='日本語', translate_target='简体中文',
+)
+pipe = TranslationPipeline(cfg)
+page = pipe.load_image('page.png')
+pipe.process(page)
+for blk in page.blk_list:
+    print(blk.xyxy, 'OCR:', blk.text, '译文:', blk.translation)
+```
+
 ### 3. 代码方式调用
 
 ```python
@@ -94,27 +128,28 @@ class PaddleDetector(TextDetectorBase):
 ```
 推荐：`opencv-python` + PaddleOCR 检测模型。
 
-### OCR（`modules/ocr.py`）
+### OCR（`modules/ocr.py`）✅ 已接入 `ppv6_onnx`
+内置 **PaddleOCR v6 ONNX** 识别器（`PaddleOCRV6`），识别专用、多语言强、轻量。
 ```python
-@OCR.register_module(name='paddle_ocr')
-class PaddleOCR_Engine(OCRBase):
-    def run_ocr(self, img, blk_list):
-        # 逐块裁剪 crop_img(img, blk.xyxy)，调用 PaddleOCR 识别并写 blk.text
-        ...
-```
-推荐：`paddlepaddle` + `paddleocr`（见 `requirements-optional.txt`）。
+# 1. 装依赖（见 requirements-optional.txt）
+pip install onnxruntime pyyaml opencv-python
 
-### 翻译（`modules/translator.py`）
-```python
-@TRANSLATORS.register_module(name='google')
-class GoogleTranslator(TranslatorBase):
-    def set_source(self, lang):   # lang_code(lang) 转为引擎代码
-        ...
-    def translate_textblk_lst(self, blk_list):
-        # 调 Google Web API 或离线 m2m100，写 blk.translation
-        ...
+# 2. 下载模型权重
+python scripts/download_models.py --models ppocr
+
+# 3. 切换 config 选型
+cfg = PipelineConfig(ocr='ppv6_onnx')
 ```
-推荐：免费 Google 网页接口、或离线 `m2m100` / `MarianMT`（可本地跑）。
+模型文件下载到 `manga_pipeline/models/PP-OCRv6_medium_rec_onnx/`。
+
+### 翻译（`modules/translator.py`）✅ 已接入 `google`
+内置 **Google 网页翻译器**（`GoogleTranslator`），免费、免 API key、语言覆盖广。
+```python
+cfg = PipelineConfig(translator='google')
+pipe = TranslationPipeline(cfg)   # 自动使用 Google 翻译
+```
+> 注意：走非官方 translateHtml 接口，偶有失效/限流风险；离线环境不可用。
+> 也可自写接入离线 `m2m100` / Sakura（新增 `TranslatorBase` 子类注册即可）。
 
 ### 图像修复（`modules/inpainter.py`）
 ```python
