@@ -1,0 +1,30 @@
+# 外部参考项目（不纳入版本管理）
+BallonsTranslator/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# 虚拟环境
+.venv/
+venv/
+env/
+
+# IDE / 编辑器
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# 输出产物（图片、中间结果、日志）
+output/
+*.log
+
+# 测试缓存
+.pytest_cache/
+.coverage
+htmlcov/
