@@ -2,14 +2,18 @@
 # 安装示例：pip install -r requirements-optional.txt
 
 # ============ OCR 识别（PaddleOCR v6 ONNX，已接入 modules/ocr.py）============
-# 识别模型运行需要：
 onnxruntime>=1.17
 pyyaml>=6.0
 opencv-python>=4.6
 
-# ============ 文本检测（CTD，后续接入 modules/textdetector.py）============
+# ============ 文本检测（CTD，已接入 modules/textdetector.py）============
 # 需下载 comictextdetector.pt.onnx（见 scripts/download_models.py）
+# pyclipper 用于文本框外扩（未安装时自动降级）
 
-# ============ 图像修复（LaMa，后续接入 modules/inpainter.py）============
-# torch>=2.0         # 需额外安装 CPU 版：pip install torch --index-url https://download.pytorch.org/whl/cpu
+# ============ 图像修复（LaMa，已接入 modules/inpainter.py）============
+# 需先安装 torch（CPU 版）：
+#   pip install torch --index-url https://download.pytorch.org/whl/cpu
+# 且 LaMa ckpt 由 PyTorch Lightning 保存，unp 反序列化还需：
+pytorch-lightning>=2.0
+omegaconf>=2.3
 # 需下载 lama_large_512px.ckpt（见 scripts/download_models.py）

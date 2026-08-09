@@ -10,6 +10,8 @@
 from __future__ import annotations
 
 import os
+import sys
+import types
 from typing import Optional
 
 import cv2
@@ -17,6 +19,53 @@ import numpy as np
 
 from .base import InpainterBase
 from .inpaint_lama_nn.lama_net import LamaFourier
+
+_LITNING_STUB_INSTALLED = False
+
+
+def _ensure_litning_stub() -> None:
+    """注入 pytorch_lightning 桩模块 + 注册 safe globals，
+    让 unp 旧版 LaMa ckpt 时能找到全局对象。
+
+    BallonsTranslator 的 LaMa ckpt 由 PyTorch Lightning 保存，unp 时需要
+    ``pytorch_lightning.callbacks.model_checkpoint.ModelCheckpoint`` 全局类。
+    我们不依赖完整 pytorch_lightning（重型），用桩类 + torch 安全全局绕过。
+    """
+    global _LITNING_STUB_INSTALLED
+    if _LITNING_STUB_INSTALLED:
+        return
+    # 若已装真实 pytorch_lightning，则无需桩（避免冲突）
+    try:
+        import pytorch_lightning  # noqa: F401
+        _LITNING_STUB_INSTALLED = True
+        return
+    except ImportError:
+        pass
+
+    class _Stub:
+        pass
+
+    cb = types.ModuleType('pytorch_lightning.callbacks')
+    cb_model_checkpoint = types.ModuleType(
+        'pytorch_lightning.callbacks.model_checkpoint')
+    cb.ModelCheckpoint = type(  # type: ignore[attr-defined]
+        'ModelCheckpoint', (_Stub,), {})
+    cb_model_checkpoint.ModelCheckpoint = cb.ModelCheckpoint
+    pl = types.ModuleType('pytorch_lightning')
+    sys.modules['pytorch_lightning'] = pl
+    sys.modules['pytorch_lightning.callbacks'] = cb
+    sys.modules['pytorch_lightning.callbacks.model_checkpoint'] = cb_model_checkpoint
+
+    # PyTorch 2.6+ weights_only 校验：注册桩类为安全全局，
+    # 并强制 weights_only=False 加载（Lightning ckpt 需 pickle 完整反序列化）。
+    import torch
+    try:
+        torch.serialization.add_safe_globals([
+            cb.ModelCheckpoint, type(cb_model_checkpoint),
+        ])
+    except Exception:  # noqa: BLE001
+        pass
+    _LITNING_STUB_INSTALLED = True
 
 _DEFAULT_MODEL_PATH = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -84,8 +133,18 @@ class LaMaInpainter(InpainterBase):
                 '`python scripts/download_models.py --models lama` 下载（见 README）。')
         model = LamaFourier(build_discriminator=False, use_mpe=True,
                             large_arch=True)
-        sd = torch.load(model_path, map_location='cpu')
-        model.generator.load_state_dict(sd['gen_state_dict'])
+        # LaMa ckpt 可能为两种格式：
+        #   1) PyTorch Lightning 原生：权重在 state_dict，键带 generator. 前缀
+        #   2) BallonsTranslator 自定义：权重在 gen_state_dict
+        _ensure_litning_stub()
+        sd = torch.load(model_path, map_location='cpu', weights_only=False)
+        gen_sd = sd.get('state_dict', sd.get('gen_state_dict'))
+        if gen_sd is None:
+            raise KeyError('ckpt 中未找到 state_dict / gen_state_dict 权重')
+        # 去掉 Lightning 的 generator. 前缀
+        gen_sd = {k: v for k, v in gen_sd.items() if k.startswith('generator.')}
+        gen_sd = {k[len('generator.'):]: v for k, v in gen_sd.items()}
+        model.generator.load_state_dict(gen_sd)
         model.eval()
         model.to(self.device)
         self._model = model
@@ -107,8 +166,12 @@ class LaMaInpainter(InpainterBase):
         # 预处理
         img_original = np.copy(img_rgb)
         mask_original = np.copy(mask_u8)
-        mask_original[mask_original < 127] = 0
-        mask_original[mask_original >= 127] = 1
+        # CTD 的 seg 输出是 0~255 概率图，文字边缘值较低。
+        # 阈值 127 太严，会漏掉边缘文字像素，导致 LaMa 不抹字。
+        # 用较低阈值让 mask 更完整覆盖文字（>=50 兼顾覆盖与不污染背景）。
+        mask_thresh = int(self.get_param('mask_thresh', 50))
+        mask_original[mask_original < mask_thresh] = 0
+        mask_original[mask_original >= mask_thresh] = 1
         mask_original = mask_original[:, :, None]
 
         new_shape = self.inpaint_size if max(
@@ -129,8 +192,10 @@ class LaMaInpainter(InpainterBase):
                      .unsqueeze_(0).float() / 255.0)
         mask_torch = (torch.from_numpy(mask_r).unsqueeze_(0).unsqueeze_(0)
                       .float() / 255.0)
-        mask_torch[mask_torch < 0.5] = 0
-        mask_torch[mask_torch >= 0.5] = 1
+        # 用与 mask_original 一致的阈值（mask_thresh/255.0）
+        thr = mask_thresh / 255.0
+        mask_torch[mask_torch < thr] = 0
+        mask_torch[mask_torch >= thr] = 1
 
         rel_pos, _, direct = model.load_masked_position_encoding(
             mask_torch[0][0].numpy())
@@ -158,9 +223,10 @@ class LaMaInpainter(InpainterBase):
         if pad_right > 0:
             out = out[:, :-pad_right]
 
-        # 缩回原尺寸
-        if out.shape[0] != im_h or out.shape[1] != im_w:
-            out = cv2.resize(out, (im_w, im_h), interpolation=cv2.INTER_LINEAR)
+        # 缩回原图尺寸（img_original.shape = (H, W, C)）
+        oh, ow = img_original.shape[:2]
+        if out.shape[0] != oh or out.shape[1] != ow:
+            out = cv2.resize(out, (ow, oh), interpolation=cv2.INTER_LINEAR)
 
         # 只保留 mask 区域的修复结果，其余用原图
         out = out * mask_original + img_original * (1 - mask_original)
