@@ -152,15 +152,16 @@ pipe = TranslationPipeline(cfg)   # 自动使用 Google 翻译
 > 注意：走非官方 translateHtml 接口，偶有失效/限流风险；离线环境不可用。
 > 也可自写接入离线 `m2m100` / Sakura（新增 `TranslatorBase` 子类注册即可）。
 
-### 图像修复（`modules/inpainter.py`）
+### 图像修复（`modules/inpainter.py`）✅ 已接入 `lama`
+内置 **LaMa** 真实修复器（FFC 生成器），漫画文字抹除质量高，CPU 可跑。
 ```python
-@INPAINTERS.register_module(name='lama')
-class LaMaInpainter(InpainterBase):
-    def inpaint(self, img, mask, blk_list):
-        # 用 mask 引导 LaMa 修复文字区域
-        ...
+cfg = PipelineConfig(inpainter='lama')  # 真实修复
 ```
-推荐：`simple-lama-inpainting`。
+下载模型并装 torch：
+```bash
+python scripts/download_models.py --models lama
+pip install torch --index-url https://download.pytorch.org/whl/cpu  # CPU 版
+```
 
 ### 嵌字（`renderer.py`）
 已内置 `pil` 渲染器，通过 `RENDERERS` 注册表构建。可自定义字体：

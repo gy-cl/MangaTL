@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""真实模块（Google 翻译 / PaddleOCR / CTD）的注册与接口测试。
+"""真实模块（Google 翻译 / PaddleOCR / CTD / LaMa）的注册与接口测试。
 
 不依赖真实网络或模型权重：只验证模块注册、实例化与语言映射逻辑，
 避免测试受外部服务可用性影响。
@@ -9,6 +9,7 @@ import pytest
 from manga_pipeline.modules.translator import TRANSLATORS, GoogleTranslator
 from manga_pipeline.modules.ocr import OCR, PaddleOCRV6
 from manga_pipeline.modules.textdetector import TEXTDETECTORS, ComicTextDetector
+from manga_pipeline.modules.inpainter import INPAINTERS, LaMaInpainter
 from manga_pipeline.data_models import TextBlock, Page
 import numpy as np
 
@@ -17,6 +18,10 @@ class TestRegistration:
     def test_ctd_registered(self):
         assert 'ctd' in TEXTDETECTORS
         assert TEXTDETECTORS.get('ctd') is ComicTextDetector
+
+    def test_lama_registered(self):
+        assert 'lama' in INPAINTERS
+        assert INPAINTERS.get('lama') is LaMaInpainter
 
     def test_google_registered(self):
         assert 'google' in TRANSLATORS
@@ -119,3 +124,20 @@ class TestCTDInterface:
         mask, blk_list = det.detect(img, page)
         assert mask.shape == (100, 100)
         assert blk_list == []
+
+
+class TestLaMaInterface:
+    def test_instantiate(self):
+        lama = LaMaInpainter(device='cpu')
+        assert isinstance(lama, LaMaInpainter)
+
+    def test_missing_model_is_tolerant(self):
+        """模型未下载时 inpaint 回退复制原图，不抛异常。"""
+        lama = LaMaInpainter(params={'model_path': '/nonexistent/path'})
+        img = np.full((50, 50, 3), 200, dtype='uint8')
+        mask = np.zeros((50, 50), dtype='uint8')
+        mask[20:30, 20:30] = 255
+        out = lama.inpaint(img, mask, [])
+        assert out.shape == img.shape
+        # 回退应等于原图
+        assert np.array_equal(out, img)
