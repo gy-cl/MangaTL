@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""真实模块（Google 翻译 / PaddleOCR）的注册与接口测试。
+"""真实模块（Google 翻译 / PaddleOCR / CTD）的注册与接口测试。
 
 不依赖真实网络或模型权重：只验证模块注册、实例化与语言映射逻辑，
 避免测试受外部服务可用性影响。
@@ -8,10 +8,16 @@ import pytest
 
 from manga_pipeline.modules.translator import TRANSLATORS, GoogleTranslator
 from manga_pipeline.modules.ocr import OCR, PaddleOCRV6
-from manga_pipeline.data_models import TextBlock
+from manga_pipeline.modules.textdetector import TEXTDETECTORS, ComicTextDetector
+from manga_pipeline.data_models import TextBlock, Page
+import numpy as np
 
 
 class TestRegistration:
+    def test_ctd_registered(self):
+        assert 'ctd' in TEXTDETECTORS
+        assert TEXTDETECTORS.get('ctd') is ComicTextDetector
+
     def test_google_registered(self):
         assert 'google' in TRANSLATORS
         cls = TRANSLATORS.get('google')
@@ -98,3 +104,18 @@ class TestPaddleOCRInterface:
         blk = TextBlock(xyxy=[0, 0, 10, 10])
         ocr.run_ocr(img, [blk])  # 不应抛异常
         assert blk.text == []
+
+
+class TestCTDInterface:
+    def test_instantiate(self):
+        det = ComicTextDetector(device='cpu')
+        assert isinstance(det, ComicTextDetector)
+
+    def test_missing_model_is_tolerant(self):
+        """模型未下载时 detect 回退空，不抛异常。"""
+        det = ComicTextDetector(params={'model_path': '/nonexistent/path'})
+        img = np.zeros((100, 100, 3), dtype='uint8')
+        page = Page(img=img, source_lang='日本語')
+        mask, blk_list = det.detect(img, page)
+        assert mask.shape == (100, 100)
+        assert blk_list == []

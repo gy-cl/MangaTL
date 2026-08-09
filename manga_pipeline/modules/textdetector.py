@@ -1,22 +1,28 @@
 # -*- coding: utf-8 -*-
-"""文本检测模块：内置一个轻量占位实现。
+"""文本检测模块：占位实现 + ComicTextDetector(CTD) 真实检测。
 
-占位实现 ``DummyTextDetector``：
-- 不做真实检测，仅演示接口。
-- 可选地在图片中心区域生成一个「假文本块」和对应蒙版，
-  便于零依赖跑通端到端流水线（供渲染/嵌字阶段看到效果）。
-- 通过 ``params['single_blk']``（默认 True）控制是否生成占位块。
+- ``DummyTextDetector``：占位，返回中心区假文本块，零依赖跑通流水线。
+- ``ComicTextDetector``：真实检测，基于 ComicTextDetector(CTD) 的 ONNX 模型
+  （DBNet 文本分割），CPU 可运行。依赖：onnxruntime、opencv、pyclipper。
 
-后续接入真实模型（如 DBNet / PaddleOCR-Det / CRAFT）时，
-新增一个继承 ``TextDetectorBase`` 的子类并实现 ``detect`` 即可。
+权重：需先运行 ``scripts/download_models.py --models ctd`` 下载
+``comictextdetector.pt.onnx`` 到 ``models/comictextdetector/``（见 README）。
 """
 
 from __future__ import annotations
 
+import os
+from typing import Optional
+
 import numpy as np
 
 from .base import TextDetectorBase
+from .det_utils import ComicTextDetectorONNX
 from ..data_models import Page, TextBlock
+
+_DEFAULT_MODEL_PATH = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    'models', 'comictextdetector', 'comictextdetector.pt.onnx')
 
 
 class DummyTextDetector(TextDetectorBase):
@@ -49,8 +55,64 @@ class DummyTextDetector(TextDetectorBase):
         return mask, blk_list
 
 
+class ComicTextDetector(TextDetectorBase):
+    """基于 CTD ONNX 的真实文本检测器。
+
+    Args:
+        model_path: CTD onnx 路径，默认 ``manga_pipeline/models/comictextdetector/``。
+        detect_size: 检测尺寸（默认 1024）。
+        box_thresh: 文本框置信度阈值。
+    """
+
+    def __init__(self, params: Optional[dict] = None, device: str = 'cpu'):
+        super().__init__(params, device)
+        self._detector = None
+
+    def _load_detector(self) -> ComicTextDetectorONNX:
+        if self._detector is not None:
+            return self._detector
+        model_path = self.get_param('model_path') or _DEFAULT_MODEL_PATH
+        if not os.path.exists(model_path):
+            raise FileNotFoundError(
+                f'未找到 CTD 模型 {model_path}。请先运行 '
+                '`python scripts/download_models.py --models ctd` 下载（见 README）。')
+        self._detector = ComicTextDetectorONNX(
+            model_path=model_path,
+            detect_size=int(self.get_param('detect_size', 1024)),
+            box_thresh=float(self.get_param('box_thresh', 0.6)),
+        )
+        return self._detector
+
+    def detect(self, img: np.ndarray, page: Page):
+        h, w = img.shape[:2]
+        try:
+            det = self._load_detector()
+        except Exception as e:  # noqa: BLE001
+            self.log(40, 'CTD 模型加载失败，回退空检测: %s', e)
+            return np.zeros((h, w), dtype=np.uint8), []
+
+        # CTD 需要 BGR；detect 传入的是 RGB
+        bgr = img[:, :, ::-1].copy()
+        mask, blk_dicts = det(bgr)
+
+        blk_list = []
+        for item in blk_dicts:
+            blk = TextBlock(
+                xyxy=item['xyxy'],
+                text=[],
+                angle=int(item['angle']),
+                language=page.source_lang,
+                det_model='ctd',
+            )
+            blk_list.append(blk)
+
+        self.log(20, 'detect: %d block(s), img=%s', len(blk_list), (h, w))
+        return mask, blk_list
+
+
 # 注册到注册表
 from ..registry import Registry  # noqa: E402
 
 TEXTDETECTORS: Registry = Registry('textdetectors')
 TEXTDETECTORS.register_module(name='dummy')(DummyTextDetector)
+TEXTDETECTORS.register_module(name='ctd')(ComicTextDetector)

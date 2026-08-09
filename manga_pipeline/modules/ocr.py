@@ -96,19 +96,27 @@ class PaddleOCRV6(OCRBase):
         )
         return self._recognizer
 
-    def _crop_blk(self, img: np.ndarray, blk: TextBlock) -> Optional[np.ndarray]:
-        """从 RGB 图按文本块裁剪 BGR crop（识别模型要求 BGR）。"""
+    @staticmethod
+    def _crop_variants(img: np.ndarray, blk: TextBlock) -> list:
+        """裁剪文本块，返回候选 BGR 图列表。
+
+        竖排文本（angle ≈ ±90）生成两个旋转方向候选，PaddleOCR 识别时取
+        置信度高者；非竖排只返回原方向。
+        """
         h, w = img.shape[:2]
         x1, y1 = max(0, blk.x1), max(0, blk.y1)
         x2, y2 = min(w, blk.x2), min(h, blk.y2)
         if x2 <= x1 or y2 <= y1:
-            return None
+            return []
         crop = img[y1:y2, x1:x2].copy()
         if crop.size == 0:
-            return None
-        # RGB -> BGR
-        bgr = crop[:, :, ::-1]
-        return bgr
+            return []
+        bgr = crop[:, :, ::-1]  # RGB -> BGR
+        angle = int(getattr(blk, 'angle', 0) or 0)
+        if abs(abs(angle) - 90) <= 20:
+            # 两个旋转方向都试，取识别更好者
+            return [np.rot90(bgr, k=-1), np.rot90(bgr, k=1)]
+        return [bgr]
 
     def run_ocr(self, img: np.ndarray, blk_list: list) -> None:
         if not blk_list:
@@ -119,7 +127,7 @@ class PaddleOCRV6(OCRBase):
             self.log(40, 'OCR 模型加载失败，跳过识别: %s', e)
             return
 
-        # 收集所有有效裁剪
+        # 收集所有候选裁剪（一个块可能多个候选）
         crops = []
         crop_to_blk = []
         h, w = img.shape[:2]
@@ -130,25 +138,31 @@ class PaddleOCRV6(OCRBase):
                 continue
             if blk.x1 < 0 or blk.y1 < 0 or blk.x2 > w or blk.y2 > h:
                 continue
-            crop = self._crop_blk(img, blk)
-            if crop is not None:
-                crops.append(crop)
+            variants = self._crop_variants(img, blk)
+            for v in variants:
+                crops.append(v)
                 crop_to_blk.append(idx)
 
         if not crops:
             return
 
         results = rec(crops)
-        # 回填到各块
+        # 按块聚合候选：取最高置信度
+        drop = float(self.get_param('drop_score', 0.5))
+        best = {}  # blk_idx -> (text, score)
         for blk_idx, (text, score) in zip(crop_to_blk, results):
-            blk = blk_list[blk_idx]
-            if text and score >= float(self.get_param('drop_score', 0.5)):
-                blk.text = [text]
-                blk.ocr_model = 'ppv6_onnx'
-            else:
-                blk.text = []
+            if not text:
+                continue
+            if score < drop:
+                continue
+            if blk_idx not in best or score > best[blk_idx][1]:
+                best[blk_idx] = (text, score)
 
-        recognized = sum(1 for b in blk_list if b.text)
+        for blk_idx, (text, score) in best.items():
+            blk_list[blk_idx].text = [text]
+            blk_list[blk_idx].ocr_model = 'ppv6_onnx'
+
+        recognized = len(best)
         self.log(20, 'ocr: %d 个文本块识别（ppv6_onnx）', recognized)
 
 

@@ -118,15 +118,16 @@ main.py ─► pipeline.py ─► modules/{textdetector,ocr,translator,inpainter
 所有阶段通过「注册表 + 基类」组织。新建一个继承对应基类的子类并注册，
 即可替换占位实现，流水线主体无需改动。
 
-### 文本检测（`modules/textdetector.py`）
+### 文本检测（`modules/textdetector.py`）✅ 已接入 `ctd`
+内置 **ComicTextDetector(CTD)** ONNX 检测器（DBNet 文本分割），
+CPU 可跑、漫画文本/竖排成熟稳定，BallonsTranslator 默认。
 ```python
-@TEXTDETECTORS.register_module(name='paddle_det')
-class PaddleDetector(TextDetectorBase):
-    def detect(self, img, page):
-        # 调用 DBNet / PaddleOCR-Det，返回 (mask, blk_list)
-        ...
+cfg = PipelineConfig(textdetector='ctd')  # 真实检测
 ```
-推荐：`opencv-python` + PaddleOCR 检测模型。
+下载模型：
+```bash
+python scripts/download_models.py --models ctd
+```
 
 ### OCR（`modules/ocr.py`）✅ 已接入 `ppv6_onnx`
 内置 **PaddleOCR v6 ONNX** 识别器（`PaddleOCRV6`），识别专用、多语言强、轻量。
