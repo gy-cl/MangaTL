@@ -177,12 +177,13 @@ class ComicTextDetectorONNX:
 
     def __init__(self, model_path: str, detect_size: int = 1024,
                  conf_thresh: float = 0.4, box_thresh: float = 0.6,
-                 min_size: int = 12) -> None:
+                 min_size: int = 12, mask_margin: int = 8) -> None:
         import onnxruntime
         self.detect_size = detect_size
         self.conf_thresh = conf_thresh
         self.box_thresh = box_thresh
         self.min_size = min_size
+        self.mask_margin = mask_margin
         self.session = onnxruntime.InferenceSession(
             model_path, providers=['CPUExecutionProvider'])
         self.in_name = self.session.get_inputs()[0].name
@@ -240,4 +241,17 @@ class ComicTextDetectorONNX:
                 'angle': angle,
                 'score': score,
             })
-        return mask_resized, blk_list
+
+        # 用检测框矩形填充 mask（模拟 BallonsTranslator 的 refine_mask），
+        # 确保文字区域被完整覆盖，而非只有稀疏笔画处。外扩 mask_margin。
+        mask_refined = np.zeros((im_h, im_w), dtype=np.uint8)
+        margin = self.mask_margin
+        for item in blk_list:
+            x1, y1, x2, y2 = item['xyxy']
+            x1 = max(0, x1 - margin)
+            y1 = max(0, y1 - margin)
+            x2 = min(im_w, x2 + margin)
+            y2 = min(im_h, y2 + margin)
+            if x2 > x1 and y2 > y1:
+                mask_refined[y1:y2, x1:x2] = 255
+        return mask_refined, blk_list

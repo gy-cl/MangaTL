@@ -80,6 +80,7 @@ class ComicTextDetector(TextDetectorBase):
             model_path=model_path,
             detect_size=int(self.get_param('detect_size', 1024)),
             box_thresh=float(self.get_param('box_thresh', 0.6)),
+            mask_margin=int(self.get_param('mask_margin', 8)),
         )
         return self._detector
 
