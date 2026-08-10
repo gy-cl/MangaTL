@@ -60,33 +60,34 @@ output/
 批量处理**串行复用同一 pipeline 实例**（模型只加载一次），单张失败不影响后续，
 结束时打印成功/失败/跳过统计。可选 `--workers N` 多进程并行（内存开销大，慎用）。
 
-### 2.5 真实模型演示（Google 翻译 + PaddleOCR）
+### 2.5 真实模型演示（一键 `--real`）
 
-默认占位模块即可跑通链路（译文为复制原文）。要看到**真实识别 + 真实翻译**：
+默认占位模块即可跑通链路（译文为复制原文）。已下载全部模型后，**一行命令启用真实模型**：
 
 ```bash
-# 装依赖
-pip install onnxruntime pyyaml opencv-python requests
+# 下载全部真实模型权重
+python scripts/download_models.py --models ppocr ctd lama
 
-# 下载 OCR 模型权重
-python scripts/download_models.py --models ppocr
+# 装依赖（torch/onnxruntime/pytorch-lightning/omegaconf 等）
+pip install -r requirements-optional.txt
+pip install torch --index-url https://download.pytorch.org/whl/cpu
 
-# 用真实 OCR + 真实翻译跑一张漫画
-python -m manga_pipeline.main -i page.png --src 日本語 --tgt 简体中文 -o real_out/
-#   并在 config 里把 ocr 设为 ppv6_onnx、translator 设为 google
-#   （或直接用下方代码方式指定）
+# 真实模型跑单张漫画（CTD检测 + PaddleOCR + Google翻译 + LaMa修复 + 嵌字）
+python -m manga_pipeline.main --real -i page.png -o real_out/
+
+# 真实模型批量翻译整个文件夹
+python -m manga_pipeline.main --real -i ./comic/ -o real_batch/ --recursive --skip-existing
 ```
 
-代码方式（推荐，便于确认选型）：
+`--real` 会自动检查模型是否就位（`models_ready()`），缺失时给出下载提示。
+也可用 `--config manga_pipeline/config.real.json` 指定（同一配置）。
+
+代码方式（等价于 `--real`）：
 
 ```python
 from manga_pipeline import PipelineConfig, TranslationPipeline
 
-cfg = PipelineConfig(
-    ocr='ppv6_onnx',            # 真实 OCR（需已下载模型）
-    translator='google',        # 真实翻译（需网络）
-    translate_source='日本語', translate_target='简体中文',
-)
+cfg = PipelineConfig.real()   # 真实模型配置（ctd+ppv6_onnx+google+lama）
 pipe = TranslationPipeline(cfg)
 page = pipe.load_image('page.png')
 pipe.process(page)

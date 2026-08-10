@@ -148,6 +148,58 @@ class PipelineConfig:
             d = json.load(f)
         return cls.from_dict(d)
 
+    # ---- 真实模型配置 ----
+
+    @classmethod
+    def real(cls, source: str = '日本語', target: str = '简体中文',
+             device: str = 'cpu') -> 'PipelineConfig':
+        """返回使用真实模型的配置（CTD + PaddleOCR v6 + Google + LaMa）。
+
+        需先下载模型并装依赖（见 README 与 scripts/download_models.py）：
+            textdetector='ctd'         # comictextdetector.pt.onnx
+            ocr='ppv6_onnx'            # PP-OCRv6 inference.onnx
+            translator='google'        # 需要网络
+            inpainter='lama'           # lama_large_512px.ckpt
+
+        Args:
+            source / target: 源/目标语言中文名。
+            device: 计算设备（'cpu' / 'cuda'），传给各模型。
+
+        Returns:
+            真实模型 PipelineConfig。
+        """
+        return cls(
+            textdetector='ctd',
+            ocr='ppv6_onnx',
+            translator='google',
+            inpainter='lama',
+            renderer='pil',
+            translate_source=source,
+            translate_target=target,
+            textdetector_params={'device': device},
+            ocr_params={'device': device},
+            translator_params={'device': device},
+            inpainter_params={'device': device},
+            renderer_params={},
+        )
+
+    def models_ready(self) -> bool:
+        """检查真实模型权重是否已全部下载就位。"""
+        # config.py 位于 manga_pipeline/ 下，模型在 manga_pipeline/models/
+        base = os.path.dirname(os.path.abspath(__file__))
+        checks = []
+        if self.textdetector == 'ctd':
+            checks.append(os.path.join(base, 'models', 'comictextdetector',
+                                       'comictextdetector.pt.onnx'))
+        if self.ocr == 'ppv6_onnx':
+            checks.append(os.path.join(base, 'models',
+                                       'PP-OCRv6_medium_rec_onnx',
+                                       'inference.onnx'))
+        if self.inpainter == 'lama':
+            checks.append(os.path.join(base, 'models', 'lama',
+                                       'lama_large_512px.ckpt'))
+        return all(os.path.isfile(p) for p in checks)
+
 
 def lang_code(lang_name: str) -> str:
     """语言中文名 -> 引擎代码；未知名返回空串。"""

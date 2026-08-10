@@ -1,0 +1,27 @@
+{
+  "textdetector": "ctd",
+  "ocr": "ppv6_onnx",
+  "translator": "google",
+  "inpainter": "lama",
+  "renderer": "pil",
+  "font_path": "",
+  "translate_source": "日本語",
+  "translate_target": "简体中文",
+  "enable_detect": true,
+  "enable_ocr": true,
+  "enable_translate": true,
+  "enable_inpaint": true,
+  "textdetector_params": {
+    "device": "cpu"
+  },
+  "ocr_params": {
+    "device": "cpu"
+  },
+  "translator_params": {
+    "device": "cpu"
+  },
+  "inpainter_params": {
+    "device": "cpu"
+  },
+  "renderer_params": {}
+}

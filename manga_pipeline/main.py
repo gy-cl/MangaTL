@@ -58,6 +58,8 @@ def _build_parser() -> argparse.ArgumentParser:
                    help='嵌字字体文件路径（缺省自动查找系统/包内字体）')
     p.add_argument('--config', default='',
                    help='PipelineConfig JSON 配置文件（覆盖默认配置）')
+    p.add_argument('--real', action='store_true',
+                   help='使用真实模型配置（CTD+PaddleOCR+Google+LaMa）；需先下载模型')
     p.add_argument('--no-detect', action='store_true', help='关闭文本检测')
     p.add_argument('--no-ocr', action='store_true', help='关闭 OCR')
     p.add_argument('--no-translate', action='store_true', help='关闭翻译')
@@ -67,11 +69,22 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def _load_config(args) -> PipelineConfig:
-    """根据命令行参数构建 PipelineConfig。"""
+    """根据命令行参数构建 PipelineConfig。
+
+    优先级：--config > --real > 默认(占位)。
+    """
     cfg = PipelineConfig()
 
     if args.config:
         cfg = PipelineConfig.load(args.config)
+    elif args.real:
+        cfg = PipelineConfig.real(
+            source=args.src, target=args.tgt)
+        if not cfg.models_ready():
+            logger.error(
+                '真实模型权重未全部就位。请先运行 `python scripts/'
+                'download_models.py --models ppocr ctd lama` 下载。')
+            raise FileNotFoundError('真实模型权重缺失')
 
     # 命令行覆盖（仅在显式提供时覆盖 config 文件）
     cfg.translate_source = args.src
