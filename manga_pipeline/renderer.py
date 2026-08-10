@@ -173,14 +173,91 @@ def layout_lines(lines: List[str], font, available_w: int, available_h: int,
 
 
 # ---------------------------------------------------------------
+# 字号自适应辅助
+# ---------------------------------------------------------------
+
+def _fits(lines: List[str], font, aw: int, ah: int,
+          ff: FontFormat, vertical: bool) -> bool:
+    """判断换行结果是否放得进文本块可用区域。
+
+    横排：总行高 ≤ ah，且每行宽 ≤ aw。
+    竖排：每列高 ≤ ah，且总列宽 ≤ aw。
+    """
+    if not lines:
+        return False
+    line_step = int(font.size * float(ff.line_spacing))
+    if vertical:
+        total_w = line_step * len(lines)
+        if total_w > aw:
+            return False
+        return all(_text_width(font, ln) <= ah for ln in lines)
+    total_h = line_step * len(lines)
+    if total_h > ah:
+        return False
+    return all(_text_width(font, ln) <= aw for ln in lines)
+
+
+def fit_font_and_layout(text: str, blk: TextBlock, ff: FontFormat,
+                        font_path: str, padding: int, aw: int, ah: int,
+                        min_font_ratio: float = 0.5):
+    """自适应字号并排版，返回 (font, lines, laid)。
+
+    从初始字号开始，若换行后放不进文本块，则按比例缩小字号重试，
+    直到能放下或字号低于下限。重点解决「译文比原文长」导致的溢出。
+
+    Args:
+        text: 译文。
+        blk: 文本块（用 width/height 作为可用区域参照）。
+        ff: 排版格式。
+        font_path: 字体路径。
+        padding: 内边距。
+        aw / ah: 文本块可用宽/高（已扣内边距）。
+        min_font_ratio: 最小字号 = 初始字号 * 该比例。
+
+    Returns:
+        (font, lines, laid) 或 (None, [], []) 表示无法排版。
+    """
+    # 初始字号：优先用 FontFormat 设定的；未设定则按块高/宽估算
+    base_size = int(getattr(ff, 'font_size', 0) or 0)
+    if base_size <= 0:
+        if ff.vertical:
+            base_size = max(4, int(aw * 0.9))
+        else:
+            base_size = max(4, int(ah * 0.6))
+    min_size = max(2, int(base_size * min_font_ratio))
+    vertical = bool(ff.vertical)
+
+    size = base_size
+    while size >= min_size:
+        font = load_font(font_path, size)
+        lines = wrap_text(text, font, aw)
+        if lines and _fits(lines, font, aw, ah, ff, vertical):
+            laid = layout_lines(lines, font, aw, ah, ff, vertical=vertical)
+            return font, lines, laid
+        size = int(size * 0.85)
+        if size <= 0:
+            break
+
+    # 达到下限仍放不下：用下限字号 + 尽力换行（允许轻微溢出，避免死循环）
+    font = load_font(font_path, min_size)
+    lines = wrap_text(text, font, aw) or []
+    laid = layout_lines(lines, font, aw, ah, ff, vertical=vertical)
+    return font, lines, laid
+
+
+# ---------------------------------------------------------------
 # PIL 渲染器
 # ---------------------------------------------------------------
 
 class PILRenderer(RendererBase):
     """基于 PIL 的嵌字渲染器（headless 可运行）。
 
+    重点：自动换行 + 自适应字号，确保译文完整落入文本块。
+    次要：对齐、横/竖排、字体（按 FontFormat 设置）。
+
     通过 ``params['font_path']`` 指定字体；缺省时用 ``find_default_font``。
-    可通过 ``params['padding']`` 调整文本块内边距（像素）。
+    通过 ``params['padding']`` 调整文本块内边距（像素）。
+    通过 ``params['min_font_ratio']`` 控制最小字号比例（默认 0.5）。
     """
 
     def __init__(self, params: Optional[dict] = None,
@@ -191,6 +268,7 @@ class PILRenderer(RendererBase):
                           or font_path
                           or find_default_font())
         self.padding = int(self.params.get('padding', 4))
+        self.min_font_ratio = float(self.params.get('min_font_ratio', 0.5))
         if self.font_path:
             logger.info('PILRenderer 使用字体: %s', self.font_path)
         else:
@@ -201,20 +279,21 @@ class PILRenderer(RendererBase):
         if not text.strip():
             return
         ff = blk.fontformat
-        try:
-            font = load_font(self.font_path, ff.font_size)
-        except Exception as e:  # noqa: BLE001
-            logger.warning('加载字体失败(%s)，跳过块 %s', e, blk.xyxy)
-            return
 
         # 文本块可用区域（扣内边距）
         aw = max(blk.width - 2 * self.padding, 1)
         ah = max(blk.height - 2 * self.padding, 1)
 
-        lines = wrap_text(text, font, aw)
-        if not lines:
+        # 自适应字号 + 换行 + 排版
+        try:
+            font, lines, laid = fit_font_and_layout(
+                text, blk, ff, self.font_path, self.padding,
+                aw, ah, min_font_ratio=self.min_font_ratio)
+        except Exception as e:  # noqa: BLE001
+            logger.warning('排版失败，跳过块 %s: %s', blk.xyxy, e)
             return
-        laid = layout_lines(lines, font, aw, ah, ff, vertical=ff.vertical)
+        if not lines or not laid:
+            return
 
         fg = ff.foreground_color()
         stroke = ff.stroke_color()
