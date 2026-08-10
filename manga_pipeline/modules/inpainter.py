@@ -73,8 +73,17 @@ _DEFAULT_MODEL_PATH = os.path.join(
 
 
 def _resize_keepasp(img: np.ndarray, size: Optional[int] = None,
-                    stride: Optional[int] = None) -> np.ndarray:
-    """保纵横比 resize；若给定 stride，则让新尺寸为 stride 的倍数。"""
+                    stride: Optional[int] = None,
+                    interpolation: int = cv2.INTER_LINEAR) -> np.ndarray:
+    """保纵横比 resize；若给定 stride，则让新尺寸为 stride 的倍数。
+
+    Args:
+        img: 输入图。
+        size: 目标较长边（None 表示不缩放）。
+        stride: 新尺寸向上取整到 stride 的倍数。
+        interpolation: OpenCV 插值方法。下采样用 INTER_LINEAR；
+            上采样回原图建议 INTER_CUBIC/LANCZOS 减少模糊。
+    """
     h, w = img.shape[:2]
     if size is not None:
         scale = size / max(h, w)
@@ -85,7 +94,7 @@ def _resize_keepasp(img: np.ndarray, size: Optional[int] = None,
         new_h = (new_h // stride + 1) * stride
         new_w = (new_w // stride + 1) * stride
     if (new_h, new_w) != (h, w):
-        img = cv2.resize(img, (new_w, new_h), interpolation=cv2.INTER_LINEAR)
+        img = cv2.resize(img, (new_w, new_h), interpolation=interpolation)
     return img
 
 
@@ -224,9 +233,10 @@ class LaMaInpainter(InpainterBase):
             out = out[:, :-pad_right]
 
         # 缩回原图尺寸（img_original.shape = (H, W, C)）
+        # 上采样用 INTER_CUBIC，比 INTER_LINEAR 更清晰，减少修复边界模糊残留。
         oh, ow = img_original.shape[:2]
         if out.shape[0] != oh or out.shape[1] != ow:
-            out = cv2.resize(out, (ow, oh), interpolation=cv2.INTER_LINEAR)
+            out = cv2.resize(out, (ow, oh), interpolation=cv2.INTER_CUBIC)
 
         # 只保留 mask 区域的修复结果，其余用原图
         out = out * mask_original + img_original * (1 - mask_original)
