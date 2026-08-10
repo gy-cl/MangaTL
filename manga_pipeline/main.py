@@ -1,16 +1,16 @@
 # -*- coding: utf-8 -*-
-"""命令行入口：演示 manga_pipeline 端到端翻译一张漫画图片。
+"""命令行入口：翻译单张漫画图片或批量翻译文件夹。
 
 用法示例::
 
-    # 日文 -> 简体中文（默认）
+    # 单图：日文 -> 简体中文（默认）
     python -m manga_pipeline.main --input page.png --out output/
 
-    # 指定源/目标语言
-    python -m manga_pipeline.main -i page.png --src 日本語 --tgt 简体中文 -o output/
+    # 批量：导入整个文件夹，翻译其中所有图片
+    python -m manga_pipeline.main -i ./comic/ -o output/
 
-    # 只跑前四阶段、跳过嵌字（嵌字由 render 阶段负责）
-    python -m manga_pipeline.main -i page.png --no-render  # (预留，未实现则忽略)
+    # 批量 + 递归子目录 + 断点续传（跳过已存在的输出）
+    python -m manga_pipeline.main -i ./comic/ -o output/ --recursive --skip-existing
 
     # 从 JSON 配置文件加载（覆盖默认）
     python -m manga_pipeline.main -i page.png --config my.json
@@ -28,6 +28,7 @@ import sys
 
 from .config import PipelineConfig, DEFAULT_SUPPORTED_SRC, DEFAULT_SUPPORTED_TGT
 from .pipeline import TranslationPipeline, StageError
+from .batch import BatchTranslator, collect_images
 
 logger = logging.getLogger('manga_pipeline')
 
@@ -38,9 +39,15 @@ def _build_parser() -> argparse.ArgumentParser:
         description='漫画多语言智能翻译流水线（检测->OCR->翻译->抹字->嵌字）',
     )
     p.add_argument('-i', '--input', required=True,
-                   help='输入漫画图片路径（支持 png/jpg/bmp/webp 等）')
+                   help='输入：单张图片路径 或 文件夹（文件夹时自动批量翻译）')
     p.add_argument('-o', '--out', default='output/',
                    help='输出目录（默认 output/）')
+    p.add_argument('--recursive', action='store_true',
+                   help='批量时递归扫描子目录')
+    p.add_argument('--skip-existing', action='store_true',
+                   help='批量时跳过输出已存在的图片（断点续传）')
+    p.add_argument('--workers', type=int, default=1,
+                   help='批量并行进程数（默认1串行；多进程内存开销大，慎用）')
     p.add_argument('--src', default='日本語',
                    choices=DEFAULT_SUPPORTED_SRC,
                    help='源语言（默认 日本語）')
@@ -109,7 +116,7 @@ def main(argv: list = None) -> int:
     )
 
     if not os.path.exists(args.input):
-        logger.error('输入文件不存在: %s', args.input)
+        logger.error('输入文件/目录不存在: %s', args.input)
         return 1
 
     try:
@@ -120,6 +127,11 @@ def main(argv: list = None) -> int:
 
     pipe = TranslationPipeline(cfg, on_progress=_make_progress_callback())
 
+    # 批量模式：input 是文件夹
+    if os.path.isdir(args.input):
+        return _run_batch(pipe, args)
+
+    # 单图模式
     try:
         page = pipe.load_image(args.input)
         logger.info('导入图片: %s (%s)', args.input, page.shape)
@@ -137,6 +149,33 @@ def main(argv: list = None) -> int:
         if path:
             logger.info('  %-9s -> %s', key, path)
     return 0
+
+
+def _run_batch(pipe: TranslationPipeline, args) -> int:
+    """批量翻译文件夹内所有图片。"""
+    img_list = collect_images(args.input, recursive=args.recursive)
+    if not img_list:
+        logger.warning('目录下未找到图片: %s', args.input)
+        return 1
+    logger.info('批量处理 %d 张图片: %s', len(img_list), args.input)
+
+    # 进度回调：逐图打印进度
+    def on_progress(cur, total, path):
+        logger.info('  进度 %d/%d: %s', cur, total,
+                    os.path.relpath(path, args.input))
+
+    bt = BatchTranslator(pipe, args.out, skip_existing=args.skip_existing)
+    results = bt.run(img_list, args.input, on_progress=on_progress)
+
+    n_succ, n_fail = len(results['success']), len(results['failed'])
+    n_skip = len(results['skipped'])
+    logger.info('批量完成: 成功 %d, 失败 %d, 跳过 %d (共 %d)',
+                n_succ, n_fail, n_skip, len(img_list))
+    if results['errors']:
+        logger.info('失败详情:')
+        for img, err in results['errors'].items():
+            logger.info('  %s -> %s', os.path.basename(img), err)
+    return 0 if n_fail == 0 else 2
 
 
 if __name__ == '__main__':

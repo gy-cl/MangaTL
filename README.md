@@ -37,6 +37,29 @@ python -m manga_pipeline.main -i page.png --src English --tgt 简体中文 -o re
 python -m manga_pipeline.main -i page.png --no-translate --no-inpaint
 ```
 
+### 2.2 批量翻译整个文件夹
+
+`-i` 传入文件夹即可自动翻译其中所有图片：
+
+```bash
+# 翻译目录下所有图片（非递归）
+python -m manga_pipeline.main -i ./comic/ -o output/
+
+# 递归扫描子目录 + 断点续传（跳过已存在的输出，中途失败可续跑）
+python -m manga_pipeline.main -i ./comic/ -o output/ --recursive --skip-existing
+```
+
+输出会在 `output/` 下**镜像源文件夹结构**，避免不同子目录同名图片覆盖：
+```
+output/
+├── 图片1_translated.png
+├── 图片2_translated.png
+└── vol1/子目录图片_translated.png
+```
+
+批量处理**串行复用同一 pipeline 实例**（模型只加载一次），单张失败不影响后续，
+结束时打印成功/失败/跳过统计。可选 `--workers N` 多进程并行（内存开销大，慎用）。
+
 ### 2.5 真实模型演示（Google 翻译 + PaddleOCR）
 
 默认占位模块即可跑通链路（译文为复制原文）。要看到**真实识别 + 真实翻译**：

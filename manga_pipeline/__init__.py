@@ -34,6 +34,7 @@ from .renderer import (
     wrap_text,
     layout_lines,
 )
+from .batch import BatchTranslator, collect_images
 
 __all__ = [
     'PipelineConfig',
@@ -53,4 +54,6 @@ __all__ = [
     'build_renderer',
     'wrap_text',
     'layout_lines',
+    'BatchTranslator',
+    'collect_images',
 ]
