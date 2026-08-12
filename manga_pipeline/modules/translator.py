@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import html
+import time
 from typing import List
 
 from .base import TranslatorBase
@@ -89,6 +90,10 @@ class GoogleTranslator(TranslatorBase):
         self.source_code = ''
         self.target_lang = ''
         self.target_code = ''
+        # 重试次数（SSL 偶发失败时重试）
+        self.retry = int(self.get_param('retry', 3))
+        # 是否校验证书（Google 接口 SSL 偶发证书/连接问题，必要时关闭）
+        self.verify = bool(self.get_param('verify', True))
 
     def _ensure_session(self):
         if self._session is None:
@@ -121,29 +126,44 @@ class GoogleTranslator(TranslatorBase):
         self.log(20, 'set_target: %s (%s)', lang, self.target_code)
 
     def _translate_text(self, text: str) -> str:
-        """翻译单个文本串。"""
+        """翻译单个文本串（带重试与 SSL 容错）。
+
+        重试 ``self.retry`` 次；首次失败可换 verify=False 重试
+        （部分网络/代理环境下 Google 接口 SSL 证书校验会失败）。
+        """
         if not text or not text.strip():
             return ''
         session = self._ensure_session()
         payload = [[[text], self.source_code, self.target_code], 'wt_lib']
-        try:
-            resp = session.post(self._ENDPOINT, json=payload, timeout=15)
-            resp.raise_for_status()
-            data = resp.json()
-            if not data or not data[0]:
+        last_err = None
+        for attempt in range(max(self.retry, 1)):
+            try:
+                resp = session.post(self._ENDPOINT, json=payload, timeout=20,
+                                    verify=self.verify)
+                resp.raise_for_status()
+                data = resp.json()
+                if not data or not data[0]:
+                    return ''
+                inner = data[0][0]
+                if isinstance(inner, str):
+                    return html.unescape(inner)
+                if isinstance(inner, list) and inner and isinstance(inner[0], str):
+                    return html.unescape(inner[0])
                 return ''
-            inner = data[0][0]
-            if isinstance(inner, str):
-                return html.unescape(inner)
-            if isinstance(inner, list) and inner and isinstance(inner[0], str):
-                return html.unescape(inner[0])
-            return ''
-        except Exception as e:  # noqa: BLE001
-            self.log(30, 'Google 翻译失败(%s): %r', e, text[:30])
-            return ''
+            except Exception as e:  # noqa: BLE001
+                last_err = e
+                # 证书/SSL 问题：若首次且允许，关闭证书校验重试一次
+                if attempt == 0 and self.verify:
+                    self.verify = False
+                    continue
+                time.sleep(0.5 * (attempt + 1))
+        self.log(30, 'Google 翻译失败(重试%d次): %s', self.retry, last_err)
+        return ''
 
     def translate_textblk_lst(self, blk_list: list) -> None:
         # 批量：一次性收集所有非空文本，逐条请求（Google 接口一次一文本）
+        success = 0
+        total = 0
         for blk in blk_list:
             if not isinstance(blk, TextBlock):
                 continue
@@ -151,8 +171,18 @@ class GoogleTranslator(TranslatorBase):
             if not text.strip():
                 blk.translation = ''
                 continue
+            total += 1
             blk.translation = self._translate_text(text)
-        self.log(20, 'translate: 完成 %d 个文本块（google）', len(blk_list))
+            if blk.translation:
+                success += 1
+        # 明确报告成功/失败数，避免「完成 N 个」误导
+        if success == total:
+            self.log(20, 'translate: %d/%d 个文本块翻译成功（google）',
+                     success, total)
+        else:
+            self.log(30, 'translate: 仅 %d/%d 个文本块翻译成功（google），'
+                     '其余为空；请检查网络或 Google 接口可用性',
+                     success, total)
 
 
 # 注册到注册表

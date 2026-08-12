@@ -367,10 +367,20 @@ class PILRenderer(RendererBase):
             raise ValueError('render: 无底图（page.inpainted / page.img）')
         img = Image.fromarray(np.ascontiguousarray(base))
         draw = ImageDraw.Draw(img)
-        for blk in page.blk_list or []:
+        blk_list = page.blk_list or []
+        for blk in blk_list:
             self._render_blk(draw, blk)
         out = np.asarray(img, dtype=np.uint8)
-        logger.info('render: 完成 %d 个文本块', len(page.blk_list or []))
+        # 统计有/无译文，提示嵌字是否真正绘制了文字
+        drawn = sum(1 for b in blk_list
+                    if (b.translation or '').strip())
+        if blk_list and drawn == 0:
+            logger.warning('render: %d 个文本块均无译文，未嵌字；'
+                           '结果与修复图一致。请检查翻译阶段（如 Google 接口）。',
+                           len(blk_list))
+        else:
+            logger.info('render: 完成 %d 个文本块（绘制 %d 个）',
+                        len(blk_list), drawn)
         return out
 
 
