@@ -26,7 +26,12 @@ from .data_models import (
     LineSpacingType,
 )
 from .registry import Registry
-from .pipeline import TranslationPipeline, StageError, STAGE_NAMES
+from .pipeline import (
+    TranslationPipeline,
+    StageError,
+    InterruptedError,
+    STAGE_NAMES,
+)
 from .renderer import (
     RendererBase,
     PILRenderer,
@@ -48,6 +53,7 @@ __all__ = [
     'Registry',
     'TranslationPipeline',
     'StageError',
+    'InterruptedError',
     'STAGE_NAMES',
     'RendererBase',
     'PILRenderer',

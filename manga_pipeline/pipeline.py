@@ -54,6 +54,13 @@ class StageError(RuntimeError):
         super().__init__(f'[stage={stage}] {message}', *args)
 
 
+class InterruptedError(StageError):
+    """用户主动中止翻译时抛出的异常（区分于普通阶段失败）。"""
+
+    def __init__(self, stage: str, message: str = 'translation interrupted'):
+        super().__init__(stage, message)
+
+
 class TranslationPipeline:
     """五阶段漫画翻译流水线。"""
 
@@ -126,18 +133,32 @@ class TranslationPipeline:
     # 主流程：五阶段编排
     # ---------------------------------------------------------------
 
-    def process(self, page: Page) -> Page:
-        """按阶段开关顺序执行五阶段流水线，返回处理后的 Page。"""
+    def process(self, page: Page,
+                stop_callback: Optional[Callable[[], bool]] = None) -> Page:
+        """按阶段开关顺序执行五阶段流水线，返回处理后的 Page。
+
+        Args:
+            page: 数据容器。
+            stop_callback: 可选的可调用对象，每阶段前调用；返回 True 时
+                抛 ``StageError`` 中断流水线（用于界面「中止翻译」）。
+        """
         # 把语言同步到 Page（供各阶段读取，如 detector 给块打语言）
         page.source_lang = self.config.translate_source
         page.target_lang = self.config.translate_target
 
-        if not self.config.all_stages_disabled():
-            self.detect(page)
-        self.ocr(page)
-        self.translate(page)
-        self.inpaint(page)
-        self.render(page)
+        for stage_idx in range(len(STAGE_NAMES)):
+            if stop_callback and stop_callback():
+                raise InterruptedError(STAGE_NAMES[stage_idx])
+            if not self.config.all_stages_disabled() and stage_idx == 0:
+                self.detect(page)
+            elif stage_idx == 1:
+                self.ocr(page)
+            elif stage_idx == 2:
+                self.translate(page)
+            elif stage_idx == 3:
+                self.inpaint(page)
+            elif stage_idx == 4:
+                self.render(page)
         return page
 
     # ---------------------------------------------------------------
