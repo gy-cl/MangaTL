@@ -21,6 +21,7 @@ PIL ``ImageFont`` + ``ImageDraw`` 实现，保证零重型依赖可运行。
 from __future__ import annotations
 
 import logging
+import math
 from abc import ABC, abstractmethod
 from typing import List, Optional, Tuple
 
@@ -197,49 +198,94 @@ def _fits(lines: List[str], font, aw: int, ah: int,
     return all(_text_width(font, ln) <= aw for ln in lines)
 
 
+def _estimate_font_size(text: str, aw: int, ah: int, font_path: str,
+                        ff: FontFormat, vertical: bool) -> int:
+    """基于文本块尺寸 + 文本长度直接估算初始字号。
+
+    借鉴 BallonsTranslator「字号与文本行高度强相关」的思想，用探针字号
+    度量平均字宽/字高，结合文本长度与块宽高，一次性估算接近最优的字号，
+    避免从大往小的盲目迭代。
+
+    横排：每行容量 = 块宽/平均字宽，行数 = ceil(总字数/每行容量)，
+          字号 = min(块高/(行数×行距), 块宽/(每行容量))。
+    竖排：每列容量 = 块高/字高，列数 = ceil(总字数/每列容量)，
+          字号 = min(块宽/(列数×行距), 块高/字高)。
+    """
+    n_chars = max(len(text), 1)
+    probe_size = 24
+    probe = load_font(font_path, probe_size)
+    # 平均字宽（取前 20 字，避免整段测宽过慢）
+    sample = text[:min(n_chars, 20)] or '国'
+    avg_w_px = max(_text_width(probe, sample) / max(len(sample), 1), 1.0)
+    unit_w = avg_w_px / probe_size        # 1px 字号的字宽
+    unit_h = probe.size / probe_size      # 1px 字号的行高（含字体内边距）
+    line_spacing = float(ff.line_spacing)
+
+    if vertical:
+        # 竖排：每列容纳字数 = 块高/字高
+        chars_per_col = ah / (unit_h * probe_size * line_spacing) or 1
+        cols = math.ceil(n_chars / chars_per_col)
+        size_by_w = aw / (cols * unit_h * line_spacing)   # 总列宽约束
+        size_by_h = ah / unit_h                            # 单列高度约束
+        est = min(size_by_w, size_by_h)
+    else:
+        chars_per_line = aw / (unit_w * probe_size) or 1
+        lines_n = math.ceil(n_chars / chars_per_line)
+        size_by_w = aw / chars_per_line                    # 单行宽度约束
+        size_by_h = ah / (lines_n * unit_h * line_spacing)  # 总行高约束
+        est = min(size_by_w, size_by_h)
+
+    return max(4, int(est))
+
+
 def fit_font_and_layout(text: str, blk: TextBlock, ff: FontFormat,
                         font_path: str, padding: int, aw: int, ah: int,
                         min_font_ratio: float = 0.5):
     """自适应字号并排版，返回 (font, lines, laid)。
 
-    从初始字号开始，若换行后放不进文本块，则按比例缩小字号重试，
-    直到能放下或字号低于下限。重点解决「译文比原文长」导致的溢出。
+    两阶段策略（借鉴 BallonsTranslator）：
+      阶段1 估算：``_estimate_font_size`` 基于块尺寸+文本长度直接估算近似值。
+      阶段2 二分：在估算值附近用二分查找满足 ``_fits`` 的**最大可行字号**，
+                 比原来的 0.85 迭代更精确（不缩过头，恰好填满块）。
 
     Args:
         text: 译文。
-        blk: 文本块（用 width/height 作为可用区域参照）。
+        blk: 文本块。
         ff: 排版格式。
         font_path: 字体路径。
         padding: 内边距。
         aw / ah: 文本块可用宽/高（已扣内边距）。
-        min_font_ratio: 最小字号 = 初始字号 * 该比例。
+        min_font_ratio: 最小字号 = 估算字号 * 该比例（fallback 下限）。
 
     Returns:
-        (font, lines, laid) 或 (None, [], []) 表示无法排版。
+        (font, lines, laid)。
     """
-    # 初始字号：优先用 FontFormat 设定的；未设定则按块高/宽估算
-    base_size = int(getattr(ff, 'font_size', 0) or 0)
-    if base_size <= 0:
-        if ff.vertical:
-            base_size = max(4, int(aw * 0.9))
-        else:
-            base_size = max(4, int(ah * 0.6))
-    min_size = max(2, int(base_size * min_font_ratio))
     vertical = bool(ff.vertical)
+    # 阶段1：估算初始字号
+    est = _estimate_font_size(text, aw, ah, font_path, ff, vertical)
 
-    size = base_size
-    while size >= min_size:
-        font = load_font(font_path, size)
+    # 上限：若 FontFormat 显式设定字号，以它为准（不放大超过它）
+    base = int(getattr(ff, 'font_size', 0) or 0)
+    if base > 0:
+        lo = max(2, int(base * min_font_ratio))
+        hi = max(lo, base)
+    else:
+        lo = max(2, int(est * min_font_ratio))
+        hi = max(lo, int(est * 1.3))
+
+    # 阶段2：二分查找满足 _fits 的最大字号
+    best = lo
+    while lo <= hi:
+        mid = (lo + hi) // 2
+        font = load_font(font_path, mid)
         lines = wrap_text(text, font, aw)
         if lines and _fits(lines, font, aw, ah, ff, vertical):
-            laid = layout_lines(lines, font, aw, ah, ff, vertical=vertical)
-            return font, lines, laid
-        size = int(size * 0.85)
-        if size <= 0:
-            break
+            best = mid
+            lo = mid + 1
+        else:
+            hi = mid - 1
 
-    # 达到下限仍放不下：用下限字号 + 尽力换行（允许轻微溢出，避免死循环）
-    font = load_font(font_path, min_size)
+    font = load_font(font_path, best)
     lines = wrap_text(text, font, aw) or []
     laid = layout_lines(lines, font, aw, ah, ff, vertical=vertical)
     return font, lines, laid
