@@ -322,6 +322,88 @@ button.danger {
 }
 button.danger:hover { background: #fff5f5 !important; border-color: #f0b4ae !important; }
 
+/* ---- 隐藏 Gradio 默认底部按钮（通过API使用/使用Gradio构建/设置）---- */
+.gradio-container footer,
+footer {
+  display: none !important;
+}
+
+/* ---- 源语言下拉：仅从列表选择、向下展开、交互感 ----
+   filterable=False 已去除输入过滤；这里强化为清晰的展开式选择器。 */
+.tl-sidebar .dropdown {
+  cursor: pointer !important;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
+}
+.tl-sidebar .dropdown:hover {
+  border-color: #c9d2dc !important;
+}
+.tl-sidebar .dropdown:focus-within {
+  border-color: var(--tl-action) !important;
+  box-shadow: 0 0 0 3px rgba(0, 153, 255, 0.14) !important;
+}
+.tl-sidebar .dropdown .wrap-inner {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  cursor: pointer !important;
+}
+.tl-sidebar .dropdown .options {
+  border: 1px solid var(--tl-silver) !important;
+  border-radius: 8px !important;
+  box-shadow: 0 6px 24px rgba(16, 16, 16, 0.10) !important;
+  margin-top: 4px !important;
+  overflow: hidden !important;
+  background: var(--tl-white) !important;
+}
+.tl-sidebar .dropdown .options > div {
+  padding: 8px 12px !important;
+  cursor: pointer !important;
+  font-size: 13px !important;
+  color: var(--tl-graphite) !important;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.tl-sidebar .dropdown .options > div:hover {
+  background: #eef6ff !important;
+  color: var(--tl-ink) !important;
+}
+.tl-sidebar .dropdown .options > div[class*="selected"] {
+  background: #e6f2ff !important;
+  color: #0067c4 !important;
+  font-weight: 500 !important;
+}
+
+/* ---- 整体微美化：柔和阴影、平滑动效、聚焦反馈 ----
+   不改动按键布局，仅增强视觉协调与体验。 */
+.gradio-container button {
+  transition: transform 0.08s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+.gradio-container button:active {
+  transform: scale(0.98);
+}
+.gradio-container button.primary {
+  box-shadow: 0 1px 2px rgba(16, 16, 16, 0.10);
+}
+.gradio-container button.primary:hover {
+  box-shadow: 0 4px 12px rgba(16, 16, 16, 0.18);
+}
+.tl-sidebar input[type="text"],
+.tl-sidebar .dropdown {
+  box-shadow: inset 0 1px 2px rgba(16, 16, 16, 0.03);
+}
+.tl-canvas .gr-image,
+.tl-canvas .gr-image > div {
+  box-shadow: 0 8px 28px rgba(0, 51, 102, 0.08) !important;
+}
+#tl-image-wrap img {
+  border-radius: 14px;
+}
+/* 顶部标题渐隐分隔线，更柔和 */
+.tl-header {
+  border-bottom: 1px solid rgba(229, 231, 235, 0.7);
+  padding-bottom: 12px;
+  margin-bottom: 2px;
+}
+
 /* ---- 模态弹窗 ----
    遮罩覆盖全屏拦截所有点击（其余控件不可点），
    进度条/文本/终止按钮以 fixed 定位浮于遮罩上方（唯一可交互）。 */
@@ -467,7 +549,9 @@ def build_app():
                                      file_count='multiple')
                 out_dir = gr.Textbox(label='输出目录', value='output/')
                 src_lang = gr.Dropdown(choices=SOURCE_LANGS, value='日本語',
-                                       label='源语言')
+                                       label='源语言',
+                                       filterable=False,
+                                       allow_custom_value=False)
                 translate_cur = gr.Button('翻译当前张', variant='primary',
                                           elem_classes=['primary'])
                 translate_all = gr.Button('翻译全部', elem_classes=['secondary'])
