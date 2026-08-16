@@ -46,34 +46,40 @@ CAL_CSS = """
 body {
   background: linear-gradient(160deg, #f8fafc 0%, #eef2f7 45%, #e2eaf3 100%);
   font-family: Inter, -apple-system, "Segoe UI", "PingFang SC", sans-serif;
-}
-/* ---- 背景装饰美化 ----
-   中性蓝柔和渐变打底 + 四角轻柔径向光晕 + 极淡点阵纹理，
-   丰富空白层次而不喧宾夺主（保持单色克制）。 */
-.gradio-container {
+  min-height: 100vh;
   position: relative;
 }
-.gradio-container::before {
+/* ---- 背景装饰美化（明显可见）----
+   中性蓝柔和渐变打底 + 四角柔和径向光晕 + 清晰点阵纹理，
+   装饰画布空白区域而不喧宾夺主。装饰层放在 body 上以确保可见。 */
+body::before {
   content: "";
   position: fixed;
   inset: 0;
   pointer-events: none;
   z-index: 0;
   background:
-    radial-gradient(600px 400px at 12% -5%, rgba(0, 153, 255, 0.07), transparent 70%),
-    radial-gradient(700px 500px at 105% 8%, rgba(0, 102, 204, 0.06), transparent 70%),
-    radial-gradient(650px 450px at 85% 105%, rgba(0, 153, 255, 0.05), transparent 70%),
-    radial-gradient(500px 380px at 0% 105%, rgba(0, 102, 204, 0.06), transparent 70%);
+    radial-gradient(ellipse 620px 420px at 8% -8%, rgba(0, 153, 255, 0.18), transparent 72%),
+    radial-gradient(ellipse 720px 520px at 108% 6%, rgba(0, 102, 204, 0.16), transparent 72%),
+    radial-gradient(ellipse 680px 480px at 88% 108%, rgba(0, 153, 255, 0.14), transparent 72%),
+    radial-gradient(ellipse 520px 400px at -4% 108%, rgba(0, 102, 204, 0.17), transparent 72%),
+    radial-gradient(circle 420px at 50% 50%, rgba(0, 153, 255, 0.06), transparent 70%);
 }
-.gradio-container::after {
+body::after {
   content: "";
   position: fixed;
   inset: 0;
   pointer-events: none;
   z-index: 0;
-  background-image: radial-gradient(rgba(16, 16, 16, 0.035) 1px, transparent 1px);
-  background-size: 22px 22px;
-  opacity: 0.5;
+  background-image:
+    radial-gradient(rgba(0, 80, 160, 0.10) 1.2px, transparent 1.2px);
+  background-size: 24px 24px;
+  opacity: 0.6;
+}
+/* 确保 gradio 内容在装饰层之上 */
+.gradio-container {
+  position: relative;
+  z-index: 1;
 }
 
 /* ---- 全视口布局：应用铺满浏览器可视高度，无滚动 ----
@@ -134,16 +140,81 @@ html, body {
   min-height: 0;
 }
 .tl-sidebar {
-  background: rgba(240, 243, 247, 0.9) !important;
+  background: rgba(240, 243, 247, 0.92) !important;
   border: 1px solid var(--tl-silver) !important;
   border-radius: var(--tl-radius-card) !important;
   box-shadow: var(--tl-shadow) !important;
-  padding: 14px 16px !important;
+  padding: 12px 14px !important;
   display: flex !important;
   flex-direction: column !important;
   height: 100% !important;
   box-sizing: border-box;
-  overflow-y: auto;
+  gap: 8px;
+  overflow: hidden;
+}
+/* 紧凑侧栏内标签与间距 */
+.tl-sidebar > .gr-block,
+.tl-sidebar > .gr-form,
+.tl-sidebar > .form {
+  margin: 0 !important;
+}
+.tl-sidebar label,
+.tl-sidebar .gr-block-label,
+.tl-sidebar span.label-text {
+  font-size: 12px !important;
+  font-weight: 500 !important;
+  color: var(--tl-graphite) !important;
+  margin-bottom: 4px !important;
+}
+/* ---- 关键：缩小导入图片模块（gr.File）的高度 ----
+   Gradio 默认的 File 拖放区很高（~200px），强制压缩为紧凑条状。 */
+.tl-sidebar .gr-file,
+.tl-sidebar .file,
+.tl-sidebar .wrap {
+  min-height: 0 !important;
+  max-height: 72px !important;
+}
+.tl-sidebar .gr-file {
+  height: 72px !important;
+}
+.tl-sidebar .gr-file .file-drop-area,
+.tl-sidebar .gr-file .dropbox,
+.tl-sidebar .file .file-drop-area,
+.tl-sidebar .file .dropbox {
+  min-height: 64px !important;
+  max-height: 72px !important;
+  padding: 8px 12px !important;
+  border-radius: 8px !important;
+}
+.tl-sidebar .gr-file .file-drop-text,
+.tl-sidebar .file .file-drop-text {
+  font-size: 12px !important;
+  line-height: 1.3 !important;
+}
+.tl-sidebar .gr-file .upload-icon,
+.tl-sidebar .file .upload-icon,
+.tl-sidebar .gr-file svg,
+.tl-sidebar .file svg {
+  width: 18px !important;
+  height: 18px !important;
+  min-width: 18px !important;
+  min-height: 18px !important;
+}
+/* 紧凑输入框与下拉框 */
+.tl-sidebar input[type="text"],
+.tl-sidebar .wrap-inner input {
+  min-height: 32px !important;
+  padding: 4px 10px !important;
+  font-size: 13px !important;
+}
+.tl-sidebar .dropdown {
+  min-height: 32px !important;
+}
+.tl-sidebar .gr-button {
+  margin: 0 !important;
+  min-height: 32px !important;
+  padding: 5px 14px !important;
+  font-size: 13px !important;
 }
 /* 右栏画布：无边框、透明，占满剩余宽度与高度 */
 .tl-canvas {
