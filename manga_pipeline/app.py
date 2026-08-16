@@ -27,6 +27,156 @@ logger = logging.getLogger(__name__)
 
 SOURCE_LANGS = ['日本語', 'English', '한국어']
 
+# ---- Cal.com 风格全局样式 ----
+CAL_CSS = """
+/* 单色工具风：ink/paper/white 主导，蓝色仅作信息强调 */
+:root {
+  --tl-ink: #101010;
+  --tl-graphite: #242424;
+  --tl-slate: #6b7280;
+  --tl-silver: #e5e7eb;
+  --tl-paper: #f4f4f4;
+  --tl-white: #ffffff;
+  --tl-action: #0099ff;
+  --tl-radius-card: 12px;
+  --tl-radius-input: 8px;
+  --tl-radius-pill: 9999px;
+  --tl-shadow: 0 1px 2px rgba(16, 16, 16, 0.04), 0 4px 12px rgba(16, 16, 16, 0.05);
+}
+body {
+  background-color: var(--tl-paper);
+  font-family: Inter, -apple-system, "Segoe UI", "PingFang SC", sans-serif;
+}
+.gradio-container {
+  max-width: 1280px !important;
+  margin: 0 auto !important;
+  padding-top: 24px !important;
+  color: var(--tl-ink) !important;
+}
+/* 标题 */
+.tl-header h1 {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--tl-ink);
+  margin-bottom: 2px;
+}
+.tl-header p {
+  font-size: 15px;
+  font-weight: 300;
+  color: var(--tl-slate);
+  margin: 0;
+}
+.tl-section-title {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--tl-ink);
+}
+/* 卡片 */
+.gr-column, .gr-panel, .gradio-container .form {
+  background: var(--tl-white) !important;
+  border: 1px solid var(--tl-silver) !important;
+  border-radius: var(--tl-radius-card) !important;
+  box-shadow: var(--tl-shadow) !important;
+}
+/* 输入控件 */
+input, textarea, .wrap, .dropdown {
+  border-radius: var(--tl-radius-input) !important;
+  border-color: var(--tl-silver) !important;
+  font-weight: 300 !important;
+}
+/* 按钮：主 = ink 填充 pill；次 = 白底描边 pill；danger = 白底红字 */
+button.primary {
+  background: var(--tl-ink) !important;
+  color: var(--tl-white) !important;
+  border-radius: var(--tl-radius-pill) !important;
+  font-weight: 500 !important;
+  transition: background 0.15s ease;
+}
+button.primary:hover { background: #2b2b2b !important; }
+button.secondary {
+  background: var(--tl-white) !important;
+  color: var(--tl-graphite) !important;
+  border: 1px solid var(--tl-silver) !important;
+  border-radius: var(--tl-radius-pill) !important;
+  font-weight: 400 !important;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+button.secondary:hover { background: var(--tl-paper) !important; border-color: #c9c9c9 !important; }
+button.danger {
+  background: var(--tl-white) !important;
+  color: #d92d20 !important;
+  border: 1px solid var(--tl-silver) !important;
+  border-radius: var(--tl-radius-pill) !important;
+  font-weight: 500 !important;
+}
+button.danger:hover { background: #fff5f5 !important; border-color: #f0b4ae !important; }
+/* 状态文本 */
+#tl-status { color: var(--tl-slate); font-weight: 300; font-size: 14px; }
+
+/* ---- 模态弹窗 ----
+   遮罩覆盖全屏拦截所有点击（其余控件不可点），
+   进度条/文本/终止按钮以 fixed 定位浮于遮罩上方（唯一可交互）。 */
+#tl-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(16, 16, 16, 0.55);
+  backdrop-filter: blur(2px);
+  z-index: 9998;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+#tl-modal-card {
+  background: var(--tl-white);
+  border-radius: var(--tl-radius-card);
+  box-shadow: 0 8px 30px rgba(16, 16, 16, 0.18);
+  padding: 28px 32px;
+  min-width: 360px;
+  max-width: 480px;
+  text-align: center;
+}
+#tl-modal-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--tl-ink);
+  margin-bottom: 18px;
+}
+/* 进度条/文本/终止按钮真实组件：
+   以 fixed 定位居中浮于遮罩卡片内（z-index 高于遮罩，唯一可交互）。
+   三者纵向堆叠，共用中心点对齐，使用 transform 微调实现卡片内布局。 */
+#tl-progress-bar,
+#tl-progress-text,
+#tl-abort {
+  position: fixed !important;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 10001;
+  margin: 0 !important;
+}
+#tl-progress-bar {
+  top: 48%;
+  width: 320px;
+}
+#tl-progress-text {
+  top: 54%;
+}
+#tl-progress-text p {
+  margin: 0;
+  color: var(--tl-graphite);
+  font-weight: 300;
+  font-size: 15px;
+}
+#tl-abort {
+  top: 60%;
+  width: 200px;
+  z-index: 10002;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
+}
+"""
+
 DEFAULT_STATE = {
     'img_list': [],
     'idx': 0,
@@ -94,38 +244,54 @@ def _display_current(st):
 def build_app():
     import gradio as gr
 
-    with gr.Blocks(title='漫画翻译') as demo:
-        gr.Markdown('# 🎴 漫画多语言翻译')
+    with gr.Blocks(title='漫画翻译', css=CAL_CSS) as demo:
+        # ---- 顶部标题 ----
+        with gr.Column(elem_classes=['tl-header']):
+            gr.Markdown('# 🎴 漫画多语言翻译')
+            gr.Markdown('导入图片或文件夹，一键翻译为简体中文')
 
         with gr.Row():
             # ---- 左侧控制栏 ----
             with gr.Column(scale=1, min_width=260):
-                gr.Markdown('## 控制')
+                gr.Markdown('## 控制', elem_classes=['tl-section-title'])
                 import_btn = gr.File(label='导入图片/文件夹',
                                      file_count='multiple')
                 out_dir = gr.Textbox(label='输出目录', value='output/')
                 src_lang = gr.Dropdown(choices=SOURCE_LANGS, value='日本語',
                                        label='源语言')
-                translate_cur = gr.Button('翻译当前张', variant='primary')
-                translate_all = gr.Button('翻译全部')
-                view_orig = gr.Button('看原图')
+                translate_cur = gr.Button('翻译当前张', variant='primary',
+                                          elem_classes=['primary'])
+                translate_all = gr.Button('翻译全部', elem_classes=['secondary'])
+                view_orig = gr.Button('看原图', elem_classes=['secondary'])
 
             # ---- 主显示区 ----
             with gr.Column(scale=3):
                 image_display = gr.Image(label='图片', type='numpy', height=620)
                 with gr.Row():
-                    prev_btn = gr.Button('◀ 上一张')
+                    prev_btn = gr.Button('◀ 上一张', elem_classes=['secondary'])
                     page_info = gr.Textbox(label='', value='0 / 0',
                                            interactive=False, container=False)
-                    next_btn = gr.Button('下一张 ▶')
-                status = gr.Markdown('就绪')
+                    next_btn = gr.Button('下一张 ▶', elem_classes=['secondary'])
+                status = gr.Markdown('就绪', elem_id='tl-status')
 
-        # ---- 进度浮窗 ----
-        with gr.Accordion('翻译进度', open=False) as progress_box:
-            progress_bar = gr.Slider(minimum=0, maximum=100, value=0,
-                                     label='进度 %', interactive=False)
-            progress_text = gr.Markdown('等待开始…')
-            abort_btn = gr.Button('中止翻译', variant='stop')
+        # ---- 模态弹窗：遮罩 + 真实组件浮层（初始全部隐藏）----
+        overlay = gr.HTML("""
+        <div id="tl-overlay">
+          <div id="tl-modal-card">
+            <div id="tl-modal-title">翻译进行中</div>
+            <div id="tl-progress-bar-wrap"></div>
+            <div id="tl-progress-text"></div>
+            <div id="tl-abort"></div>
+          </div>
+        </div>
+        """, visible=False)
+        progress_bar = gr.Slider(minimum=0, maximum=100, value=0,
+                                 label='进度 %', interactive=False,
+                                 visible=False, elem_id='tl-progress-bar')
+        progress_text = gr.Markdown('等待开始…', visible=False,
+                                    elem_id='tl-progress-text')
+        abort_btn = gr.Button('终止翻译', variant='stop', visible=False,
+                              elem_id='tl-abort', elem_classes=['danger'])
 
         state = gr.State(DEFAULT_STATE.copy())
 
@@ -137,12 +303,16 @@ def build_app():
         next_btn.click(_on_next, [state], [image_display, page_info, state])
         view_orig.click(_on_view_orig, [state], [image_display, state])
         translate_cur.click(_on_translate_cur, [src_lang, out_dir, state],
-                            [image_display, page_info, progress_box,
-                             progress_bar, progress_text, state, status])
+                            [image_display, page_info, overlay,
+                             progress_bar, progress_text, state, status,
+                             translate_cur, translate_all])
         translate_all.click(_on_translate_all, [src_lang, out_dir, state],
-                            [image_display, page_info, progress_box,
-                             progress_bar, progress_text, state, status])
-        abort_btn.click(_on_abort, [], [progress_box, progress_text, status])
+                            [image_display, page_info, overlay,
+                             progress_bar, progress_text, state, status,
+                             translate_cur, translate_all])
+        abort_btn.click(_on_abort, [],
+                        [overlay, progress_bar, progress_text, status,
+                         translate_cur, translate_all])
 
         return demo
 
@@ -203,10 +373,12 @@ def _on_view_orig(state):
 
 
 def _on_abort():
-    """点击进度浮窗中的中止按钮。"""
+    """点击模态弹窗中的终止翻译按钮。"""
     import gradio as gr
     _stop_event.set()
-    return gr.update(open=False), '⛔ 已请求中止…', '⛔ 中止中…'
+    return (gr.update(visible=False), gr.update(visible=False),
+            gr.update(visible=False), '⛔ 已请求中止…',
+            gr.update(interactive=False), gr.update(interactive=False))
 
 
 def _run_worker(st, pipe, img_paths, out_dir):
@@ -234,8 +406,9 @@ def _on_translate_cur(src_lang, out_dir, state):
     import gradio as gr
     st = dict(state or DEFAULT_STATE)
     if not st['img_list']:
-        yield (None, '0 / 0', gr.update(open=False), 0, '无图片', st,
-               '❌ 请先导入图片')
+        yield (None, '0 / 0', gr.update(visible=False), 0, '无图片', st,
+               '❌ 请先导入图片',
+               gr.update(interactive=True), gr.update(interactive=True))
         return
 
     pipe = _make_pipeline(src_lang)
@@ -248,13 +421,15 @@ def _on_translate_cur(src_lang, out_dir, state):
                               args=(st, pipe, img_paths, out_dir), daemon=True)
     thread.start()
 
-    # 禁用控件 + 打开进度浮窗
+    # 禁用翻译按钮 + 弹出模态遮罩（其余控件被遮罩挡住不可点）
     yield (gr.update(interactive=False), gr.update(interactive=False),
-           gr.update(open=True), 5, '⏳ 正在翻译当前张…', st, '⏳ 翻译中，请等待')
+           gr.update(visible=True), 5, '⏳ 正在翻译当前张…', st, '⏳ 翻译中，请等待',
+           gr.update(interactive=False), gr.update(interactive=False))
 
     while thread.is_alive():
         yield (gr.update(interactive=False), gr.update(interactive=False),
-               gr.update(open=True), 10, '⏳ 正在翻译…', st, '⏳ 翻译中，请等待')
+               gr.update(visible=True), 10, '⏳ 正在翻译…', st, '⏳ 翻译中，请等待',
+               gr.update(interactive=False), gr.update(interactive=False))
         time.sleep(0.3)
     thread.join()
 
@@ -265,7 +440,8 @@ def _on_translate_cur(src_lang, out_dir, state):
         msg = f'❌ 翻译失败: {st["error"]}'
     else:
         msg = '✅ 翻译完成'
-    yield (img, page, gr.update(open=False), 100, msg, st, msg)
+    yield (img, page, gr.update(visible=False), 100, msg, st, msg,
+           gr.update(interactive=True), gr.update(interactive=True))
 
 
 def _on_translate_all(src_lang, out_dir, state):
@@ -273,8 +449,9 @@ def _on_translate_all(src_lang, out_dir, state):
     import gradio as gr
     st = dict(state or DEFAULT_STATE)
     if not st['img_list']:
-        yield (None, '0 / 0', gr.update(open=False), 0, '无图片', st,
-               '❌ 请先导入图片')
+        yield (None, '0 / 0', gr.update(visible=False), 0, '无图片', st,
+               '❌ 请先导入图片',
+               gr.update(interactive=True), gr.update(interactive=True))
         return
 
     pipe = _make_pipeline(src_lang)
@@ -289,14 +466,16 @@ def _on_translate_all(src_lang, out_dir, state):
     thread.start()
 
     yield (gr.update(interactive=False), gr.update(interactive=False),
-           gr.update(open=True), 1, f'⏳ 正在翻译… 0/{total}', st,
-           '⏳ 翻译中，请等待')
+           gr.update(visible=True), 1, f'⏳ 正在翻译… 0/{total}', st,
+           '⏳ 翻译中，请等待',
+           gr.update(interactive=False), gr.update(interactive=False))
 
     while thread.is_alive():
         pct = int(st['current'] / total * 100) if total else 0
         yield (gr.update(interactive=False), gr.update(interactive=False),
-               gr.update(open=True), max(pct, 1),
-               f'⏳ 正在翻译… {st["current"]}/{total}', st, '⏳ 翻译中，请等待')
+               gr.update(visible=True), max(pct, 1),
+               f'⏳ 正在翻译… {st["current"]}/{total}', st, '⏳ 翻译中，请等待',
+               gr.update(interactive=False), gr.update(interactive=False))
         time.sleep(0.3)
     thread.join()
 
@@ -307,7 +486,8 @@ def _on_translate_all(src_lang, out_dir, state):
         msg = f'❌ 翻译出错: {st["error"]}'
     else:
         msg = f'✅ 全部翻译完成（{total} 张）'
-    yield (img, page, gr.update(open=False), 100, msg, st, msg)
+    yield (img, page, gr.update(visible=False), 100, msg, st, msg,
+           gr.update(interactive=True), gr.update(interactive=True))
 
 
 def main():
