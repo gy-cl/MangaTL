@@ -44,16 +44,16 @@ CAL_CSS = """
   --tl-shadow: 0 1px 2px rgba(16, 16, 16, 0.04), 0 4px 12px rgba(16, 16, 16, 0.05);
 }
 body {
-  background-color: var(--tl-paper);
+  background: linear-gradient(160deg, #f8fafc 0%, #eef2f7 55%, #e3eaf2 100%);
   font-family: Inter, -apple-system, "Segoe UI", "PingFang SC", sans-serif;
 }
 .gradio-container {
-  max-width: 1280px !important;
-  margin: 0 auto !important;
-  padding-top: 24px !important;
+  max-width: none !important;
+  margin: 0 !important;
+  padding: 20px 20px 28px !important;
   color: var(--tl-ink) !important;
 }
-/* 标题 */
+/* 顶部标题（无图标） */
 .tl-header h1 {
   font-size: 24px;
   font-weight: 600;
@@ -71,12 +71,83 @@ body {
   font-weight: 600;
   color: var(--tl-ink);
 }
-/* 卡片 */
+/* 通用卡片（默认白底），左栏会覆写为浅灰底 */
 .gr-column, .gr-panel, .gradio-container .form {
   background: var(--tl-white) !important;
   border: 1px solid var(--tl-silver) !important;
   border-radius: var(--tl-radius-card) !important;
   box-shadow: var(--tl-shadow) !important;
+}
+
+/* ---- 布局细化：左栏贴左、灰底；右栏透明画布、两栏等高 ----
+   右栏外层用 flex 纵向布局，图片区 flex:1 撑满，切换条固定在底部，
+   使"图片区 + 切换页码"总高与左栏等高。 */
+#tl-main-row > .gr-column {
+  height: auto;
+}
+#tl-main-row .gr-column:first-child {
+  align-self: stretch;
+}
+.tl-sidebar {
+  background: #eef1f5 !important;
+  border: 1px solid var(--tl-silver) !important;
+  border-radius: var(--tl-radius-card) !important;
+  box-shadow: var(--tl-shadow) !important;
+  padding: 12px 14px !important;
+  display: flex !important;
+  flex-direction: column !important;
+  height: 100%;
+  box-sizing: border-box;
+}
+/* 右栏画布：无边框、透明，占满剩余宽度 */
+.tl-canvas {
+  display: flex !important;
+  flex-direction: column !important;
+  height: 100%;
+  box-sizing: border-box;
+  padding-left: 14px;
+}
+.tl-canvas .gr-image,
+.tl-canvas .gr-image > div {
+  border: none !important;
+  box-shadow: none !important;
+  border-radius: 12px !important;
+  background: rgba(255, 255, 255, 0.85) !important;
+}
+#tl-image-wrap {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+#tl-image-wrap .image-container,
+#tl-image-wrap .image-frame {
+  width: 100% !important;
+  height: 100% !important;
+}
+/* 切换页码工具条：紧凑一排、字号匹配 */
+.tl-toolbar {
+  display: flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  padding-top: 10px !important;
+  flex: 0 0 auto !important;
+}
+.tl-toolbar .gr-button {
+  min-height: 0 !important;
+}
+.tl-toolbar button {
+  padding: 4px 12px !important;
+  font-size: 13px !important;
+  border-radius: var(--tl-radius-pill) !important;
+  min-width: 0 !important;
+}
+.tl-toolbar .tl-page-info {
+  min-width: 72px !important;
+  text-align: center !important;
+  font-size: 13px !important;
+  color: var(--tl-slate) !important;
 }
 /* 输入控件 */
 input, textarea, .wrap, .dropdown {
@@ -245,14 +316,14 @@ def build_app():
     import gradio as gr
 
     with gr.Blocks(title='漫画翻译', css=CAL_CSS) as demo:
-        # ---- 顶部标题 ----
+        # ---- 顶部标题（无图标）----
         with gr.Column(elem_classes=['tl-header']):
-            gr.Markdown('# 🎴 漫画多语言翻译')
+            gr.Markdown('## 漫画多语言翻译')
             gr.Markdown('导入图片或文件夹，一键翻译为简体中文')
 
-        with gr.Row():
-            # ---- 左侧控制栏 ----
-            with gr.Column(scale=1, min_width=260):
+        with gr.Row(elem_id='tl-main-row', equal_height=True):
+            # ---- 左侧控制栏（保持尺寸，贴左，浅灰底）----
+            with gr.Column(scale=0, min_width=260, elem_classes=['tl-sidebar']):
                 gr.Markdown('## 控制', elem_classes=['tl-section-title'])
                 import_btn = gr.File(label='导入图片/文件夹',
                                      file_count='multiple')
@@ -264,13 +335,17 @@ def build_app():
                 translate_all = gr.Button('翻译全部', elem_classes=['secondary'])
                 view_orig = gr.Button('看原图', elem_classes=['secondary'])
 
-            # ---- 主显示区 ----
-            with gr.Column(scale=3):
-                image_display = gr.Image(label='图片', type='numpy', height=620)
-                with gr.Row():
+            # ---- 右栏画布：无边框，占满剩余宽度，两栏等高 ----
+            with gr.Column(scale=1, elem_classes=['tl-canvas']):
+                with gr.Column(elem_id='tl-image-wrap'):
+                    image_display = gr.Image(label='', type='numpy',
+                                             container=False)
+                with gr.Row(elem_classes=['tl-toolbar']):
                     prev_btn = gr.Button('◀ 上一张', elem_classes=['secondary'])
                     page_info = gr.Textbox(label='', value='0 / 0',
-                                           interactive=False, container=False)
+                                           interactive=False, container=False,
+                                           elem_id='tl-page-info',
+                                           elem_classes=['tl-page-info'])
                     next_btn = gr.Button('下一张 ▶', elem_classes=['secondary'])
                 status = gr.Markdown('就绪', elem_id='tl-status')
 
