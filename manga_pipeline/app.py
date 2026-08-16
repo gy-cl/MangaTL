@@ -428,55 +428,44 @@ footer {
 
 /* ---- 模态弹窗 ----
    遮罩覆盖全屏拦截所有点击（其余控件不可点），
-   进度条/文本/终止按钮以 fixed 定位浮于遮罩上方（唯一可交互）。 */
+   标题+进度条在同一卡片内布局，终止按钮固定于卡片下方（唯一可交互）。 */
 #tl-overlay {
   position: fixed;
   inset: 0;
   background: rgba(16, 16, 16, 0.55);
   backdrop-filter: blur(2px);
   z-index: 9998;
-  display: flex;
-  align-items: center;
-  justify-content: center;
 }
-#tl-modal-card {
+#tl-progress-bar {
+  position: fixed !important;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 10001;
+  width: 340px;
+  margin: 0 !important;
+}
+.tl-modal-box {
   background: var(--tl-white);
   border-radius: var(--tl-radius-card);
   box-shadow: 0 8px 30px rgba(16, 16, 16, 0.18);
   padding: 28px 32px;
-  min-width: 360px;
-  max-width: 480px;
   text-align: center;
 }
-#tl-modal-title {
+.tl-progress-title {
   font-size: 16px;
   font-weight: 600;
   color: var(--tl-ink);
   margin-bottom: 18px;
 }
-/* 进度条/终止按钮真实组件：
-   以 fixed 定位居中浮于遮罩卡片内（z-index 高于遮罩，唯一可交互）。
-   进度条为纯填充条（无圆圈、无百分比）。 */
-#tl-progress-bar,
-#tl-abort {
-  position: fixed !important;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 10001;
-  margin: 0 !important;
-}
-#tl-progress-bar {
-  top: 46%;
-  width: 320px;
-}
-#tl-progress-bar .tl-progress {
+.tl-progress {
   width: 100%;
   height: 8px;
   border-radius: 999px;
   background: #eef1f5;
   overflow: hidden;
 }
-#tl-progress-bar .tl-progress-fill {
+.tl-progress-fill {
   height: 100%;
   width: 0;
   border-radius: 999px;
@@ -484,9 +473,13 @@ footer {
   transition: width 0.3s ease;
 }
 #tl-abort {
-  top: 58%;
+  position: fixed !important;
+  left: 50%;
+  top: calc(50% + 78px);
+  transform: translateX(-50%);
   width: 200px;
   z-index: 10002;
+  margin: 0 !important;
 }
 
 /* ---- 空状态：未导入图片时画布中央的提示文字 ---- */
@@ -664,11 +657,16 @@ def _make_pipeline(src_lang: str, on_progress=None) -> TranslationPipeline:
 
 
 def _bar_html(pct):
-    """生成纯填充进度条 HTML（无圆圈、无百分比）。"""
+    """生成弹窗卡片 HTML：标题 + 纯填充进度条（无圆圈、无百分比）。"""
     pct = max(0, min(100, int(pct)))
-    return ('<div class="tl-progress">'
-            f'<div class="tl-progress-fill" style="width:{pct}%"></div>'
-            '</div>')
+    return (
+        '<div class="tl-modal-box">'
+        '<div class="tl-progress-title">翻译进行中</div>'
+        '<div class="tl-progress">'
+        f'<div class="tl-progress-fill" style="width:{pct}%"></div>'
+        '</div>'
+        '</div>'
+    )
 
 
 def _progress_pct(st, total):
@@ -684,16 +682,8 @@ def _progress_pct(st, total):
 
 
 def _overlay_html():
-    """构建翻译进度模态浮窗 HTML（标题 + 进度条 + 终止按钮）。"""
-    return (
-        '<div id="tl-overlay">\n'
-        '  <div id="tl-modal-card">\n'
-        '    <div id="tl-modal-title">翻译进行中</div>\n'
-        '    <div id="tl-progress-bar-wrap"></div>\n'
-        '    <div id="tl-abort"></div>\n'
-        '  </div>\n'
-        '</div>\n'
-    )
+    """构建翻译进度遮罩（深色幕布，内容由进度条/终止按钮承载）。"""
+    return '<div id="tl-overlay"></div>\n' 
 
 
 def _stop_check() -> bool:
@@ -945,7 +935,18 @@ def _on_translate_cur(src_lang, out_dir, state):
            gr.update(interactive=False), gr.update(interactive=False),
            gr.update(interactive=False), gr.update(visible=True))
 
+    aborted = False
     while thread.is_alive():
+        if _stop_event.is_set():
+            if not aborted:
+                aborted = True
+                # 已请求终止：立即收起弹窗，等待后台线程在阶段边界自行退出
+                yield (None, gr.update(visible=False), gr.update(visible=False),
+                       st,
+                       gr.update(interactive=False), gr.update(interactive=False),
+                       gr.update(interactive=False), gr.update(visible=False))
+            time.sleep(0.2)
+            continue
         yield (gr.update(interactive=False),
                gr.update(visible=True, value=_overlay_html()),
                gr.update(visible=True, value=_bar_html(_progress_pct(st, 1))),
@@ -994,7 +995,18 @@ def _on_translate_all(src_lang, out_dir, state):
            gr.update(interactive=False), gr.update(interactive=False),
            gr.update(interactive=False), gr.update(visible=True))
 
+    aborted = False
     while thread.is_alive():
+        if _stop_event.is_set():
+            if not aborted:
+                aborted = True
+                # 已请求终止：立即收起弹窗，等待后台线程在阶段边界自行退出
+                yield (None, gr.update(visible=False), gr.update(visible=False),
+                       st,
+                       gr.update(interactive=False), gr.update(interactive=False),
+                       gr.update(interactive=False), gr.update(visible=False))
+            time.sleep(0.2)
+            continue
         yield (gr.update(interactive=False),
                gr.update(visible=True, value=_overlay_html()),
                gr.update(visible=True, value=_bar_html(_progress_pct(st, total))),
