@@ -29,10 +29,6 @@ logger = logging.getLogger(__name__)
 
 SOURCE_LANGS = ['日本語', 'English', '한국어']
 
-# 五阶段（与 pipeline.STAGE_NAMES 对齐：detect/ocr/translate/inpaint/render）
-STAGE_LABELS = ['检测', 'OCR', '翻译', '修复', '嵌字']
-STAGE_VERBS = ['检测文本位置', '识别文字内容', '机器翻译中', '抹除原文字', '合成译文']
-
 # 空状态 HTML（未导入图片时画布中央引导）
 EMPTY_HTML = '''<div class="tl-empty">
   <div class="tl-empty-sub">支持 <b>PNG / JPG / WEBP / TIFF</b>，可多选或整文件夹导入<br/>源语言：日本語 · English · 한국어　→　简体中文</div>
@@ -177,7 +173,7 @@ html, body {
   color: var(--tl-graphite) !important;
   margin-bottom: 4px !important;
 }
-/* ---- 导入图片模块（gr.File）：紧凑条状，文字完整显示 ---- */
+/* ---- 导入图片模块（gr.File）：紧凑条状，图标与文字完整显示 ---- */
 .tl-sidebar .gr-file,
 .tl-sidebar .file,
 .tl-sidebar .wrap {
@@ -187,43 +183,39 @@ html, body {
 .tl-sidebar .gr-file {
   height: 88px !important;
 }
-.tl-sidebar .gr-file .file-drop-area,
-.tl-sidebar .gr-file .dropbox,
-.tl-sidebar .file .file-drop-area,
-.tl-sidebar .file .dropbox {
-  min-height: 80px !important;
-  max-height: 96px !important;
-  padding: 8px 12px !important;
-  border-radius: 8px !important;
-}
-.tl-sidebar .gr-file .file-drop-text,
-.tl-sidebar .file .file-drop-text {
-  font-size: 12px !important;
-  line-height: 1.4 !important;
-  white-space: normal !important;
+.tl-sidebar .gr-file button {
   overflow: visible !important;
-  text-overflow: clip !important;
-  max-width: 100% !important;
 }
-.tl-sidebar .gr-file .upload-icon,
-.tl-sidebar .file .upload-icon,
-.tl-sidebar .gr-file svg,
-.tl-sidebar .file svg {
-  width: 15px !important;
-  height: 15px !important;
-  min-width: 15px !important;
-  min-height: 15px !important;
-  flex: 0 0 auto !important;
-}
-.tl-sidebar .gr-file .file-drop-area,
-.tl-sidebar .gr-file .dropbox,
-.tl-sidebar .file .file-drop-area,
-.tl-sidebar .file .dropbox {
+.tl-sidebar .gr-file .wrap {
   display: flex !important;
   align-items: center !important;
   justify-content: center !important;
-  gap: 8px !important;
+  gap: 6px !important;
+  flex-wrap: wrap !important;
   text-align: center !important;
+  font-size: 12px !important;
+  line-height: 1.4 !important;
+}
+.tl-sidebar .gr-file .icon-wrap {
+  width: 18px !important;
+  height: 18px !important;
+  min-width: 18px !important;
+  min-height: 18px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  flex: 0 0 auto !important;
+  overflow: visible !important;
+}
+.tl-sidebar .gr-file svg {
+  width: 100% !important;
+  height: 100% !important;
+  min-width: 16px !important;
+  min-height: 16px !important;
+  display: block !important;
+}
+.tl-sidebar .gr-file .or {
+  margin: 0 2px !important;
 }
 /* 紧凑输入框与下拉框 */
 .tl-sidebar input[type="text"],
@@ -277,44 +269,37 @@ html, body {
   height: auto !important;
   object-fit: contain;
 }
-/* 切换页码工具条：按钮宽度适配文字内容面积（以内容为准，非文本框），居中 */
-.tl-toolbar {
-  display: flex !important;
-  justify-content: center !important;
-  align-items: center !important;
-  gap: 10px !important;
-  padding: 12px 0 0 !important;
-  flex: 0 0 auto !important;
-}
-.tl-toolbar .gr-button {
-  min-height: 0 !important;
-  flex: 0 0 auto !important;
-}
-.tl-toolbar button {
-  width: max-content !important;
-  min-width: 0 !important;
-  padding: 5px 16px !important;
-  font-size: 13px !important;
-  border-radius: var(--tl-radius-pill) !important;
-  white-space: nowrap !important;
-  display: inline-flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-}
-.tl-toolbar .tl-page-info {
-  width: max-content !important;
-  min-width: 0 !important;
-  padding: 0 6px !important;
-  text-align: center !important;
-  font-size: 13px !important;
-  color: var(--tl-slate) !important;
-  flex: 0 0 auto !important;
-}
-.tl-toolbar .tl-page-info input {
+/* ---- 浮动翻页箭头：悬停图片边缘淡入（半透明圆形），替代底部工具条 ---- */
+.tl-float-nav {
+  position: absolute !important;
+  top: 50% !important;
+  transform: translateY(-50%);
+  z-index: 6;
+  width: 42px !important;
+  height: 42px !important;
+  min-width: 42px !important;
+  min-height: 42px !important;
   padding: 0 !important;
-  text-align: center !important;
-  font-size: 13px !important;
-  color: var(--tl-slate) !important;
+  border-radius: 50% !important;
+  background: rgba(255, 255, 255, 0.88) !important;
+  color: var(--tl-ink) !important;
+  border: 1px solid var(--tl-silver) !important;
+  box-shadow: 0 2px 10px rgba(16, 16, 16, 0.14);
+  font-size: 15px !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.22s ease, background 0.15s ease, transform 0.15s ease;
+}
+.tl-float-prev { left: 14px !important; }
+.tl-float-next { right: 14px !important; }
+#tl-image-wrap:not(:has(img)) .tl-float-nav { display: none !important; }
+#tl-image-wrap:has(img):hover .tl-float-nav { opacity: 1; pointer-events: auto; }
+.tl-float-nav:hover {
+  background: #ffffff !important;
+  transform: translateY(-50%) scale(1.06);
 }
 /* 输入控件 */
 input, textarea, .wrap, .dropdown {
@@ -469,11 +454,10 @@ footer {
   color: var(--tl-ink);
   margin-bottom: 18px;
 }
-/* 进度条/文本/终止按钮真实组件：
+/* 进度条/终止按钮真实组件：
    以 fixed 定位居中浮于遮罩卡片内（z-index 高于遮罩，唯一可交互）。
-   三者纵向堆叠，共用中心点对齐，使用 transform 微调实现卡片内布局。 */
+   进度条为纯填充条（无圆圈、无百分比）。 */
 #tl-progress-bar,
-#tl-progress-text,
 #tl-abort {
   position: fixed !important;
   left: 50%;
@@ -482,20 +466,25 @@ footer {
   margin: 0 !important;
 }
 #tl-progress-bar {
-  top: 48%;
+  top: 46%;
   width: 320px;
 }
-#tl-progress-text {
-  top: 54%;
+#tl-progress-bar .tl-progress {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: #eef1f5;
+  overflow: hidden;
 }
-#tl-progress-text p {
-  margin: 0;
-  color: var(--tl-graphite);
-  font-weight: 300;
-  font-size: 15px;
+#tl-progress-bar .tl-progress-fill {
+  height: 100%;
+  width: 0;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #0099ff, #0067c4);
+  transition: width 0.3s ease;
 }
 #tl-abort {
-  top: 60%;
+  top: 58%;
   width: 200px;
   z-index: 10002;
 }
@@ -523,6 +512,11 @@ footer {
 #tl-empty .tl-empty-sub b {
   font-weight: 500;
   color: var(--tl-graphite);
+}
+
+/* 有图时隐藏空状态提示（仅画布空白时显示） */
+#tl-image-wrap:has(img) #tl-empty {
+  display: none !important;
 }
 
 /* ---- 底部缩略图胶片条 ---- */
@@ -622,41 +616,6 @@ footer {
   font-weight: 500 !important;
 }
 
-/* ---- 模态弹窗：阶段徽章 ---- */
-.tl-modal-chips {
-  margin-bottom: 18px;
-}
-.tl-stage-chips {
-  display: flex;
-  gap: 6px;
-  justify-content: center;
-}
-.tl-chip {
-  padding: 4px 12px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 500;
-  background: #f1f3f5;
-  color: var(--tl-slate);
-  border: 1px solid var(--tl-silver);
-  transition: all 0.2s ease;
-}
-.tl-chip.done {
-  background: #e6f2ff;
-  color: #0067c4;
-  border-color: #b6d9ff;
-}
-.tl-chip.active {
-  background: var(--tl-ink);
-  color: var(--tl-white);
-  border-color: var(--tl-ink);
-  animation: tl-pulse 1.4s ease-in-out infinite;
-}
-@keyframes tl-pulse {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(16, 16, 16, 0.22); }
-  50% { box-shadow: 0 0 0 5px rgba(16, 16, 16, 0); }
-}
-
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
@@ -672,8 +631,7 @@ DEFAULT_STATE = {
     'error': '',
     'current': 0,
     'stage': None,      # 当前阶段 idx（0-4），None=未开始
-    'stage_msg': '',
-    'filename': '',
+    'stage_pct': 0.0,
 }
 
 _stop_event = threading.Event()
@@ -701,46 +659,33 @@ def _make_pipeline(src_lang: str, on_progress=None) -> TranslationPipeline:
     return TranslationPipeline(cfg, on_progress=on_progress)
 
 
-def _stage_chips_html(current):
-    """根据当前阶段 idx 生成阶段徽章 HTML（None=未开始）。"""
-    parts = []
-    for i, label in enumerate(STAGE_LABELS):
-        cls = 'tl-chip'
-        if current is not None and i < current:
-            cls += ' done'
-        elif current == i:
-            cls += ' active'
-        parts.append(f'<span class="{cls}">{label}</span>')
-    return '<div class="tl-stage-chips">' + ''.join(parts) + '</div>'
+def _bar_html(pct):
+    """生成纯填充进度条 HTML（无圆圈、无百分比）。"""
+    pct = max(0, min(100, int(pct)))
+    return ('<div class="tl-progress">'
+            f'<div class="tl-progress-fill" style="width:{pct}%"></div>'
+            '</div>')
 
 
-def _progress_text(st, total):
-    """根据 state 生成进度浮窗文案（阶段动作 + 文件名 + 计数）。"""
-    idx = st.get('stage')
-    verb = STAGE_VERBS[idx] if idx is not None and 0 <= idx < 5 else '准备中'
-    filename = st.get('filename') or ''
-    cur = st.get('current', 0)
-    lines = [f'**{verb}**']
-    if total:
-        lines.append(f'`{filename}`　·　{cur}/{total}')
-    else:
-        lines.append(f'`{filename}`')
-    msg = (st.get('stage_msg') or '').strip()
-    if idx == 0 and 'done' in msg and ': ' in msg:
-        lines.append('<span style="color:var(--tl-slate);font-size:12px">'
-                     + msg.split(': ', 1)[-1] + '</span>')
-    return '\n\n'.join(lines)
+def _progress_pct(st, total):
+    """把阶段进度折算为整条进度条的百分比。"""
+    cur = max(0, st.get('current', 0))
+    stage = st.get('stage')
+    spct = float(st.get('stage_pct', 0) or 0)
+    s = stage if isinstance(stage, int) and 0 <= stage <= 4 else 0
+    if total <= 1:
+        return int((s + spct / 100.0) / 5 * 100)
+    idx = min(cur - 1, max(total - 1, 0))
+    return int((idx + (s + spct / 100.0) / 5) / total * 100)
 
 
-def _overlay_html(chips_html=''):
-    """构建翻译进度模态浮窗 HTML（含阶段徽章占位）。"""
+def _overlay_html():
+    """构建翻译进度模态浮窗 HTML（标题 + 进度条 + 终止按钮）。"""
     return (
         '<div id="tl-overlay">\n'
         '  <div id="tl-modal-card">\n'
         '    <div id="tl-modal-title">翻译进行中</div>\n'
-        '    <div class="tl-modal-chips">' + chips_html + '</div>\n'
         '    <div id="tl-progress-bar-wrap"></div>\n'
-        '    <div id="tl-progress-text"></div>\n'
         '    <div id="tl-abort"></div>\n'
         '  </div>\n'
         '</div>\n'
@@ -809,6 +754,10 @@ def build_app():
                                              container=False)
                     empty_state = gr.HTML(value=EMPTY_HTML, visible=True,
                                           elem_id='tl-empty')
+                    prev_float = gr.Button('◀', elem_classes=['tl-float-nav',
+                                                              'tl-float-prev'])
+                    next_float = gr.Button('▶', elem_classes=['tl-float-nav',
+                                                              'tl-float-next'])
                 filmstrip = gr.Gallery(label='', type='filepath',
                                        interactive=False,
                                        allow_preview=False,
@@ -817,21 +766,11 @@ def build_app():
                                        columns=12, show_label=False,
                                        buttons=[], visible=False,
                                        elem_classes=['tl-filmstrip'])
-                with gr.Row(elem_classes=['tl-toolbar']):
-                    prev_btn = gr.Button('◀ 上一张', elem_classes=['secondary'])
-                    page_info = gr.Textbox(label='', value='0 / 0',
-                                           interactive=False, container=False,
-                                           elem_id='tl-page-info',
-                                           elem_classes=['tl-page-info'])
-                    next_btn = gr.Button('下一张 ▶', elem_classes=['secondary'])
 
         # ---- 模态弹窗：遮罩 + 真实组件浮层（初始全部隐藏）----
-        overlay = gr.HTML(_overlay_html(''), visible=False)
-        progress_bar = gr.Slider(minimum=0, maximum=100, value=0,
-                                 label='进度 %', interactive=False,
-                                 visible=False, elem_id='tl-progress-bar')
-        progress_text = gr.Markdown('等待开始…', visible=False,
-                                    elem_id='tl-progress-text')
+        overlay = gr.HTML(_overlay_html(), visible=False)
+        progress_bar = gr.HTML(_bar_html(0), visible=False,
+                               elem_id='tl-progress-bar')
         abort_btn = gr.Button('终止翻译', variant='stop', visible=False,
                               elem_id='tl-abort', elem_classes=['danger'])
 
@@ -839,27 +778,27 @@ def build_app():
 
         # ---- 事件绑定 ----
         import_btn.change(_on_import, [import_btn, state],
-                          [image_display, empty_state, filmstrip, page_info,
+                          [image_display, empty_state, filmstrip,
                            view_toggle, state])
         src_lang.change(_on_src_change, [src_lang, state], [state])
-        prev_btn.click(_on_prev, [state],
-                       [filmstrip, image_display, page_info, state])
-        next_btn.click(_on_next, [state],
-                       [filmstrip, image_display, page_info, state])
+        prev_float.click(_on_prev, [state],
+                         [filmstrip, image_display, state])
+        next_float.click(_on_next, [state],
+                         [filmstrip, image_display, state])
         filmstrip.select(_on_gallery_select, [state],
-                         [image_display, page_info, state])
+                         [image_display, state])
         view_toggle.change(_on_view_change, [view_toggle, state],
                            [image_display, state])
         translate_cur.click(_on_translate_cur, [src_lang, out_dir, state],
-                            [image_display, page_info, overlay,
-                             progress_bar, progress_text, state,
-                             translate_cur, translate_all, view_toggle])
+                            [image_display, overlay, progress_bar, state,
+                             translate_cur, translate_all, view_toggle,
+                             abort_btn])
         translate_all.click(_on_translate_all, [src_lang, out_dir, state],
-                            [image_display, page_info, overlay,
-                             progress_bar, progress_text, state,
-                             translate_cur, translate_all, view_toggle])
+                            [image_display, overlay, progress_bar, state,
+                             translate_cur, translate_all, view_toggle,
+                             abort_btn])
         abort_btn.click(_on_abort, [],
-                        [overlay, progress_bar, progress_text,
+                        [overlay, progress_bar,
                          translate_cur, translate_all])
 
         return demo
@@ -878,7 +817,7 @@ def _on_import(import_btn, state):
 
     if not paths:
         return (None, gr.update(visible=True), gr.update(visible=False),
-                '0 / 0', gr.update(value='译文'), st)
+                gr.update(value='译文'), st)
 
     st['img_list'] = paths
     st['idx'] = 0
@@ -886,7 +825,7 @@ def _on_import(import_btn, state):
     st['show_original'] = False
     return (load_image(paths[0]), gr.update(visible=False),
             gr.update(value=list(paths), selected_index=0, visible=True),
-            f'1 / {len(paths)}', gr.update(value='译文'), st)
+            gr.update(value='译文'), st)
 
 
 def _on_src_change(src_lang, state):
@@ -899,24 +838,24 @@ def _on_prev(state):
     import gradio as gr
     st = dict(state or DEFAULT_STATE)
     if not st['img_list']:
-        return gr.update(visible=False), None, '0 / 0', st
+        return gr.update(visible=False), None, st
     st['idx'] = (st['idx'] - 1) % len(st['img_list'])
-    img, page = _display_current(st)
+    img, _ = _display_current(st)
     gal = gr.update(value=list(st['img_list']), selected_index=st['idx'],
                     visible=True)
-    return gal, img, page, st
+    return gal, img, st
 
 
 def _on_next(state):
     import gradio as gr
     st = dict(state or DEFAULT_STATE)
     if not st['img_list']:
-        return gr.update(visible=False), None, '0 / 0', st
+        return gr.update(visible=False), None, st
     st['idx'] = (st['idx'] + 1) % len(st['img_list'])
-    img, page = _display_current(st)
+    img, _ = _display_current(st)
     gal = gr.update(value=list(st['img_list']), selected_index=st['idx'],
                     visible=True)
-    return gal, img, page, st
+    return gal, img, st
 
 
 def _on_gallery_select(evt: gr.SelectData, state):
@@ -925,8 +864,8 @@ def _on_gallery_select(evt: gr.SelectData, state):
     idx = getattr(evt, 'index', None)
     if st['img_list'] and isinstance(idx, int) and 0 <= idx < len(st['img_list']):
         st['idx'] = idx
-    img, page = _display_current(st)
-    return img, page, st
+    img, _ = _display_current(st)
+    return img, st
 
 
 def _on_view_change(view, state):
@@ -944,7 +883,6 @@ def _on_abort():
     import gradio as gr
     _stop_event.set()
     return (gr.update(visible=False), gr.update(visible=False),
-            gr.update(visible=False),
             gr.update(interactive=False), gr.update(interactive=False))
 
 
@@ -956,9 +894,8 @@ def _run_worker(st, pipe, img_paths, out_dir):
                 st['error'] = 'interrupted'
                 return
             st['current'] = i + 1
-            st['filename'] = os.path.basename(img_path)
             st['stage'] = None
-            st['stage_msg'] = ''
+            st['stage_pct'] = 0.0
             translated = _translate_one(pipe, img_path, out_dir)
             st['results'][img_path] = translated
             st['error'] = ''
@@ -976,57 +913,49 @@ def _on_translate_cur(src_lang, out_dir, state):
     import gradio as gr
     st = dict(state or DEFAULT_STATE)
     if not st['img_list']:
-        yield (None, '0 / 0', gr.update(visible=False), gr.update(visible=False),
-               '无图片', st,
+        yield (None, gr.update(visible=False), gr.update(visible=False), st,
                gr.update(interactive=True), gr.update(interactive=True),
-               gr.update(value='译文'))
+               gr.update(value='译文'), gr.update(visible=False))
         return
 
     def _progress(stage_idx, percent, message):
         st['stage'] = stage_idx
-        st['stage_msg'] = message
+        st['stage_pct'] = percent
 
     pipe = _make_pipeline(src_lang, on_progress=_progress)
     _stop_event.clear()
     st['done'] = False
     st['error'] = ''
-    st['filename'] = os.path.basename(st['img_list'][st['idx']])
     st['stage'] = None
-    st['stage_msg'] = ''
+    st['stage_pct'] = 0.0
     img_paths = [st['img_list'][st['idx']]]
 
     thread = threading.Thread(target=_run_worker,
                               args=(st, pipe, img_paths, out_dir), daemon=True)
     thread.start()
 
-    # 禁用操作 + 弹出模态遮罩（其余控件被遮罩挡住不可点）
+    # 禁用操作 + 弹出模态遮罩（进度条 + 终止按钮，其余控件被遮罩挡住不可点）
     yield (gr.update(interactive=False), gr.update(interactive=False),
-           gr.update(visible=True, value=_overlay_html(_stage_chips_html(None))),
-           gr.update(visible=True, value=5), '⏳ 正在准备…', st,
+           gr.update(visible=True, value=_overlay_html()),
+           gr.update(visible=True, value=_bar_html(2)), st,
            gr.update(interactive=False), gr.update(interactive=False),
-           gr.update(interactive=False))
+           gr.update(interactive=False), gr.update(visible=True))
 
     while thread.is_alive():
         yield (gr.update(interactive=False), gr.update(interactive=False),
-               gr.update(visible=True,
-                         value=_overlay_html(_stage_chips_html(st.get('stage')))),
-               gr.update(visible=True, value=10), _progress_text(st, 1), st,
+               gr.update(visible=True, value=_overlay_html()),
+               gr.update(visible=True, value=_bar_html(_progress_pct(st, 1))),
+               st,
                gr.update(interactive=False), gr.update(interactive=False),
-               gr.update(interactive=False))
+               gr.update(interactive=False), gr.update(visible=True))
         time.sleep(0.3)
     thread.join()
 
-    img, page = _display_current(st)
-    if st['error'] == 'interrupted':
-        msg = '⛔ 翻译已中止'
-    elif st['error']:
-        msg = f'❌ 翻译失败: {st["error"]}'
-    else:
-        msg = '✅ 翻译完成'
-    yield (img, page, gr.update(visible=False),
-           gr.update(visible=False, value=100), msg, st,
+    img, _ = _display_current(st)
+    yield (img, gr.update(visible=False),
+           gr.update(visible=False, value=_bar_html(100)), st,
            gr.update(interactive=True), gr.update(interactive=True),
-           gr.update(value='译文', interactive=True))
+           gr.update(value='译文', interactive=True), gr.update(visible=False))
 
 
 def _on_translate_all(src_lang, out_dir, state):
@@ -1034,15 +963,14 @@ def _on_translate_all(src_lang, out_dir, state):
     import gradio as gr
     st = dict(state or DEFAULT_STATE)
     if not st['img_list']:
-        yield (None, '0 / 0', gr.update(visible=False), gr.update(visible=False),
-               '无图片', st,
+        yield (None, gr.update(visible=False), gr.update(visible=False), st,
                gr.update(interactive=True), gr.update(interactive=True),
-               gr.update(value='译文'))
+               gr.update(value='译文'), gr.update(visible=False))
         return
 
     def _progress(stage_idx, percent, message):
         st['stage'] = stage_idx
-        st['stage_msg'] = message
+        st['stage_pct'] = percent
 
     pipe = _make_pipeline(src_lang, on_progress=_progress)
     _stop_event.clear()
@@ -1056,34 +984,26 @@ def _on_translate_all(src_lang, out_dir, state):
     thread.start()
 
     yield (gr.update(interactive=False), gr.update(interactive=False),
-           gr.update(visible=True, value=_overlay_html(_stage_chips_html(None))),
-           gr.update(visible=True, value=1), f'⏳ 正在翻译… 0/{total}', st,
+           gr.update(visible=True, value=_overlay_html()),
+           gr.update(visible=True, value=_bar_html(1)), st,
            gr.update(interactive=False), gr.update(interactive=False),
-           gr.update(interactive=False))
+           gr.update(interactive=False), gr.update(visible=True))
 
     while thread.is_alive():
-        pct = int(st['current'] / total * 100) if total else 0
         yield (gr.update(interactive=False), gr.update(interactive=False),
-               gr.update(visible=True,
-                         value=_overlay_html(_stage_chips_html(st.get('stage')))),
-               gr.update(visible=True, value=max(pct, 1)),
-               _progress_text(st, total), st,
+               gr.update(visible=True, value=_overlay_html()),
+               gr.update(visible=True, value=_bar_html(_progress_pct(st, total))),
+               st,
                gr.update(interactive=False), gr.update(interactive=False),
-               gr.update(interactive=False))
+               gr.update(interactive=False), gr.update(visible=True))
         time.sleep(0.3)
     thread.join()
 
-    img, page = _display_current(st)
-    if st['error'] == 'interrupted':
-        msg = f'⛔ 已中止，完成 {len(st["results"])}/{total}'
-    elif st['error']:
-        msg = f'❌ 翻译出错: {st["error"]}'
-    else:
-        msg = f'✅ 全部翻译完成（{total} 张）'
-    yield (img, page, gr.update(visible=False),
-           gr.update(visible=False, value=100), msg, st,
+    img, _ = _display_current(st)
+    yield (img, gr.update(visible=False),
+           gr.update(visible=False, value=_bar_html(100)), st,
            gr.update(interactive=True), gr.update(interactive=True),
-           gr.update(value='译文', interactive=True))
+           gr.update(value='译文', interactive=True), gr.update(visible=False))
 
 
 def main():
