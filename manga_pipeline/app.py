@@ -47,37 +47,42 @@ body {
   background: linear-gradient(160deg, #f8fafc 0%, #eef2f7 55%, #e3eaf2 100%);
   font-family: Inter, -apple-system, "Segoe UI", "PingFang SC", sans-serif;
 }
+/* 整个应用铺满浏览器可视高度，无滚动 */
+html, body {
+  height: 100%;
+}
 .gradio-container {
+  height: 100vh !important;
   max-width: none !important;
   margin: 0 !important;
-  padding: 16px 20px 20px !important;
+  padding: 12px 20px !important;
+  box-sizing: border-box !important;
+  display: flex !important;
+  flex-direction: column !important;
   color: var(--tl-ink) !important;
-  min-height: 100vh;
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
+  overflow: hidden;
 }
-#tl-main-row {
-  flex: 1 1 auto !important;
-  min-height: 0 !important;
+/* 顶部标题（无图标），固定高度 */
+.tl-header {
+  flex: 0 0 auto;
 }
-/* 顶部标题（无图标） */
 .tl-header h1 {
-  font-size: 24px;
+  font-size: 22px;
   font-weight: 600;
   color: var(--tl-ink);
   margin-bottom: 2px;
 }
 .tl-header p {
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 300;
   color: var(--tl-slate);
   margin: 0;
 }
 .tl-section-title {
-  font-size: 18px;
+  font-size: 16px;
   font-weight: 600;
   color: var(--tl-ink);
+  margin-bottom: 8px !important;
 }
 /* 通用卡片（默认白底），左栏会覆写为浅灰底 */
 .gr-column, .gr-panel, .gradio-container .form {
@@ -87,14 +92,17 @@ body {
   box-shadow: var(--tl-shadow) !important;
 }
 
-/* ---- 布局细化：左栏贴左、灰底；右栏透明画布、两栏等高 ----
-   右栏外层用 flex 纵向布局，图片区 flex:1 撑满，切换条固定在底部，
-   使"图片区 + 切换页码"总高与左栏等高。整体高度铺满浏览器视口。 */
-#tl-main-row > .gr-column {
-  height: auto !important;
+/* ---- 全视口布局：左右两栏与浏览器可视高度一致 ----
+   主行 flex:1 撑满剩余高度；两栏 height:100%。
+   右栏 flex 纵向：图片区 flex:1，切换条固定在底部。 */
+#tl-main-row {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin-top: 14px;
 }
-#tl-main-row .gr-column:first-child {
-  align-self: stretch !important;
+#tl-main-row > .gr-column {
+  height: 100% !important;
+  min-height: 0;
 }
 .tl-sidebar {
   background: #eef1f5 !important;
@@ -105,18 +113,17 @@ body {
   display: flex !important;
   flex-direction: column !important;
   height: 100% !important;
-  min-height: 0 !important;
   box-sizing: border-box;
-  overflow: auto;
+  overflow-y: auto;
 }
-/* 右栏画布：无边框、透明，占满剩余宽度 */
+/* 右栏画布：无边框、透明，占满剩余宽度与高度 */
 .tl-canvas {
   display: flex !important;
   flex-direction: column !important;
   height: 100% !important;
-  min-height: 0 !important;
   box-sizing: border-box;
   padding-left: 14px;
+  min-height: 0;
 }
 .tl-canvas .gr-image,
 .tl-canvas .gr-image > div {
@@ -131,49 +138,46 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
+  overflow: hidden;
 }
 #tl-image-wrap .image-container,
 #tl-image-wrap .image-frame {
   width: 100% !important;
   height: 100% !important;
 }
-/* 切换页码工具条：紧凑一排、居中、按键贴合文字宽度 */
+#tl-image-wrap img {
+  width: auto !important;
+  height: 100% !important;
+  object-fit: contain;
+}
+/* 切换页码工具条：紧凑、与文字适配宽度、居中显示 */
 .tl-toolbar {
   display: flex !important;
-  align-items: center !important;
   justify-content: center !important;
+  align-items: center !important;
   gap: 10px !important;
-  padding-top: 12px !important;
+  padding: 12px 0 0 !important;
   flex: 0 0 auto !important;
 }
 .tl-toolbar .gr-button {
   min-height: 0 !important;
+  flex: 0 0 auto !important;
 }
 .tl-toolbar button {
-  padding: 3px 12px !important;
-  font-size: 13px !important;
-  border-radius: var(--tl-radius-pill) !important;
   width: auto !important;
   min-width: 0 !important;
+  padding: 5px 16px !important;
+  font-size: 13px !important;
+  border-radius: var(--tl-radius-pill) !important;
   white-space: nowrap !important;
 }
 .tl-toolbar .tl-page-info {
-  min-width: 0 !important;
-  width: auto !important;
+  min-width: 64px !important;
+  max-width: 90px !important;
   text-align: center !important;
   font-size: 13px !important;
   color: var(--tl-slate) !important;
-  padding: 0 6px !important;
-}
-/* 缩小"导入图片/文件夹"文件上传区高度，使左栏整体与页面等高 */
-.tl-sidebar .file-dropzone,
-.tl-sidebar .file-preview,
-.tl-sidebar .file-preview .wrap,
-.tl-sidebar input[type='file'] {
-  min-height: 44px !important;
-}
-.tl-sidebar .file-dropzone {
-  padding: 8px 10px !important;
+  flex: 0 0 auto !important;
 }
 /* 输入控件 */
 input, textarea, .wrap, .dropdown {
@@ -342,7 +346,7 @@ def build_app():
     with gr.Blocks(title='漫画翻译', css=CAL_CSS) as demo:
         # ---- 顶部标题（无图标）----
         with gr.Column(elem_classes=['tl-header']):
-            gr.Markdown('# 漫画多语言翻译')
+            gr.Markdown('## 漫画多语言翻译')
             gr.Markdown('导入图片或文件夹，一键翻译为简体中文')
 
         with gr.Row(elem_id='tl-main-row', equal_height=True):
