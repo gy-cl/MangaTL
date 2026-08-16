@@ -50,8 +50,16 @@ body {
 .gradio-container {
   max-width: none !important;
   margin: 0 !important;
-  padding: 20px 20px 28px !important;
+  padding: 16px 20px 20px !important;
   color: var(--tl-ink) !important;
+  min-height: 100vh;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+}
+#tl-main-row {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
 }
 /* 顶部标题（无图标） */
 .tl-header h1 {
@@ -81,29 +89,32 @@ body {
 
 /* ---- 布局细化：左栏贴左、灰底；右栏透明画布、两栏等高 ----
    右栏外层用 flex 纵向布局，图片区 flex:1 撑满，切换条固定在底部，
-   使"图片区 + 切换页码"总高与左栏等高。 */
+   使"图片区 + 切换页码"总高与左栏等高。整体高度铺满浏览器视口。 */
 #tl-main-row > .gr-column {
-  height: auto;
+  height: auto !important;
 }
 #tl-main-row .gr-column:first-child {
-  align-self: stretch;
+  align-self: stretch !important;
 }
 .tl-sidebar {
   background: #eef1f5 !important;
   border: 1px solid var(--tl-silver) !important;
   border-radius: var(--tl-radius-card) !important;
   box-shadow: var(--tl-shadow) !important;
-  padding: 12px 14px !important;
+  padding: 14px 16px !important;
   display: flex !important;
   flex-direction: column !important;
-  height: 100%;
+  height: 100% !important;
+  min-height: 0 !important;
   box-sizing: border-box;
+  overflow: auto;
 }
 /* 右栏画布：无边框、透明，占满剩余宽度 */
 .tl-canvas {
   display: flex !important;
   flex-direction: column !important;
-  height: 100%;
+  height: 100% !important;
+  min-height: 0 !important;
   box-sizing: border-box;
   padding-left: 14px;
 }
@@ -126,28 +137,43 @@ body {
   width: 100% !important;
   height: 100% !important;
 }
-/* 切换页码工具条：紧凑一排、字号匹配 */
+/* 切换页码工具条：紧凑一排、居中、按键贴合文字宽度 */
 .tl-toolbar {
   display: flex !important;
   align-items: center !important;
-  gap: 8px !important;
-  padding-top: 10px !important;
+  justify-content: center !important;
+  gap: 10px !important;
+  padding-top: 12px !important;
   flex: 0 0 auto !important;
 }
 .tl-toolbar .gr-button {
   min-height: 0 !important;
 }
 .tl-toolbar button {
-  padding: 4px 12px !important;
+  padding: 3px 12px !important;
   font-size: 13px !important;
   border-radius: var(--tl-radius-pill) !important;
+  width: auto !important;
   min-width: 0 !important;
+  white-space: nowrap !important;
 }
 .tl-toolbar .tl-page-info {
-  min-width: 72px !important;
+  min-width: 0 !important;
+  width: auto !important;
   text-align: center !important;
   font-size: 13px !important;
   color: var(--tl-slate) !important;
+  padding: 0 6px !important;
+}
+/* 缩小"导入图片/文件夹"文件上传区高度，使左栏整体与页面等高 */
+.tl-sidebar .file-dropzone,
+.tl-sidebar .file-preview,
+.tl-sidebar .file-preview .wrap,
+.tl-sidebar input[type='file'] {
+  min-height: 44px !important;
+}
+.tl-sidebar .file-dropzone {
+  padding: 8px 10px !important;
 }
 /* 输入控件 */
 input, textarea, .wrap, .dropdown {
@@ -181,8 +207,6 @@ button.danger {
   font-weight: 500 !important;
 }
 button.danger:hover { background: #fff5f5 !important; border-color: #f0b4ae !important; }
-/* 状态文本 */
-#tl-status { color: var(--tl-slate); font-weight: 300; font-size: 14px; }
 
 /* ---- 模态弹窗 ----
    遮罩覆盖全屏拦截所有点击（其余控件不可点），
@@ -318,7 +342,7 @@ def build_app():
     with gr.Blocks(title='漫画翻译', css=CAL_CSS) as demo:
         # ---- 顶部标题（无图标）----
         with gr.Column(elem_classes=['tl-header']):
-            gr.Markdown('## 漫画多语言翻译')
+            gr.Markdown('# 漫画多语言翻译')
             gr.Markdown('导入图片或文件夹，一键翻译为简体中文')
 
         with gr.Row(elem_id='tl-main-row', equal_height=True):
@@ -347,7 +371,6 @@ def build_app():
                                            elem_id='tl-page-info',
                                            elem_classes=['tl-page-info'])
                     next_btn = gr.Button('下一张 ▶', elem_classes=['secondary'])
-                status = gr.Markdown('就绪', elem_id='tl-status')
 
         # ---- 模态弹窗：遮罩 + 真实组件浮层（初始全部隐藏）----
         overlay = gr.HTML("""
@@ -372,21 +395,21 @@ def build_app():
 
         # ---- 事件绑定 ----
         import_btn.change(_on_import, [import_btn, state],
-                          [image_display, page_info, state, status])
+                          [image_display, page_info, state])
         src_lang.change(_on_src_change, [src_lang, state], [state])
         prev_btn.click(_on_prev, [state], [image_display, page_info, state])
         next_btn.click(_on_next, [state], [image_display, page_info, state])
         view_orig.click(_on_view_orig, [state], [image_display, state])
         translate_cur.click(_on_translate_cur, [src_lang, out_dir, state],
                             [image_display, page_info, overlay,
-                             progress_bar, progress_text, state, status,
+                             progress_bar, progress_text, state,
                              translate_cur, translate_all])
         translate_all.click(_on_translate_all, [src_lang, out_dir, state],
                             [image_display, page_info, overlay,
-                             progress_bar, progress_text, state, status,
+                             progress_bar, progress_text, state,
                              translate_cur, translate_all])
         abort_btn.click(_on_abort, [],
-                        [overlay, progress_bar, progress_text, status,
+                        [overlay, progress_bar, progress_text,
                          translate_cur, translate_all])
 
         return demo
@@ -403,14 +426,13 @@ def _on_import(import_btn, state):
         paths = _collect_from_path(getattr(import_btn, 'name', str(import_btn)))
 
     if not paths:
-        return None, '0 / 0', st, '❌ 未导入有效图片'
+        return None, '0 / 0', st
 
     st['img_list'] = paths
     st['idx'] = 0
     st['results'] = {}
     st['show_original'] = False
-    return (load_image(paths[0]), f'1 / {len(paths)}', st,
-            f'✅ 已导入 {len(paths)} 张图片')
+    return load_image(paths[0]), f'1 / {len(paths)}', st
 
 
 def _on_src_change(src_lang, state):
@@ -452,7 +474,7 @@ def _on_abort():
     import gradio as gr
     _stop_event.set()
     return (gr.update(visible=False), gr.update(visible=False),
-            gr.update(visible=False), '⛔ 已请求中止…',
+            gr.update(visible=False),
             gr.update(interactive=False), gr.update(interactive=False))
 
 
@@ -482,7 +504,6 @@ def _on_translate_cur(src_lang, out_dir, state):
     st = dict(state or DEFAULT_STATE)
     if not st['img_list']:
         yield (None, '0 / 0', gr.update(visible=False), 0, '无图片', st,
-               '❌ 请先导入图片',
                gr.update(interactive=True), gr.update(interactive=True))
         return
 
@@ -498,12 +519,12 @@ def _on_translate_cur(src_lang, out_dir, state):
 
     # 禁用翻译按钮 + 弹出模态遮罩（其余控件被遮罩挡住不可点）
     yield (gr.update(interactive=False), gr.update(interactive=False),
-           gr.update(visible=True), 5, '⏳ 正在翻译当前张…', st, '⏳ 翻译中，请等待',
+           gr.update(visible=True), 5, '⏳ 正在翻译当前张…', st,
            gr.update(interactive=False), gr.update(interactive=False))
 
     while thread.is_alive():
         yield (gr.update(interactive=False), gr.update(interactive=False),
-               gr.update(visible=True), 10, '⏳ 正在翻译…', st, '⏳ 翻译中，请等待',
+               gr.update(visible=True), 10, '⏳ 正在翻译…', st,
                gr.update(interactive=False), gr.update(interactive=False))
         time.sleep(0.3)
     thread.join()
@@ -515,7 +536,7 @@ def _on_translate_cur(src_lang, out_dir, state):
         msg = f'❌ 翻译失败: {st["error"]}'
     else:
         msg = '✅ 翻译完成'
-    yield (img, page, gr.update(visible=False), 100, msg, st, msg,
+    yield (img, page, gr.update(visible=False), 100, msg, st,
            gr.update(interactive=True), gr.update(interactive=True))
 
 
@@ -525,7 +546,6 @@ def _on_translate_all(src_lang, out_dir, state):
     st = dict(state or DEFAULT_STATE)
     if not st['img_list']:
         yield (None, '0 / 0', gr.update(visible=False), 0, '无图片', st,
-               '❌ 请先导入图片',
                gr.update(interactive=True), gr.update(interactive=True))
         return
 
@@ -542,14 +562,13 @@ def _on_translate_all(src_lang, out_dir, state):
 
     yield (gr.update(interactive=False), gr.update(interactive=False),
            gr.update(visible=True), 1, f'⏳ 正在翻译… 0/{total}', st,
-           '⏳ 翻译中，请等待',
            gr.update(interactive=False), gr.update(interactive=False))
 
     while thread.is_alive():
         pct = int(st['current'] / total * 100) if total else 0
         yield (gr.update(interactive=False), gr.update(interactive=False),
                gr.update(visible=True), max(pct, 1),
-               f'⏳ 正在翻译… {st["current"]}/{total}', st, '⏳ 翻译中，请等待',
+               f'⏳ 正在翻译… {st["current"]}/{total}', st,
                gr.update(interactive=False), gr.update(interactive=False))
         time.sleep(0.3)
     thread.join()
@@ -561,7 +580,7 @@ def _on_translate_all(src_lang, out_dir, state):
         msg = f'❌ 翻译出错: {st["error"]}'
     else:
         msg = f'✅ 全部翻译完成（{total} 张）'
-    yield (img, page, gr.update(visible=False), 100, msg, st, msg,
+    yield (img, page, gr.update(visible=False), 100, msg, st,
            gr.update(interactive=True), gr.update(interactive=True))
 
 
