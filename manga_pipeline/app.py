@@ -519,28 +519,32 @@ footer {
   display: none !important;
 }
 
-/* ---- 底部缩略图胶片条 ---- */
+/* ---- 底部缩略图胶片条（单一横向滚动容器 grid-wrap）---- */
 .tl-filmstrip {
   flex: 0 0 auto;
   padding-top: 10px;
 }
-.tl-filmstrip .gallery-container,
-.tl-filmstrip [data-testid="container_el"],
-.tl-filmstrip .thumbnails {
-  display: flex !important;
-  flex-wrap: nowrap !important;
+.tl-filmstrip .gallery-container {
+  display: block !important;
+  overflow: visible !important;
+}
+.tl-filmstrip .grid-wrap {
   overflow-x: auto !important;
-  gap: 8px !important;
+  overflow-y: hidden !important;
   scrollbar-width: thin;
 }
-.tl-filmstrip .gallery-container::-webkit-scrollbar,
-.tl-filmstrip .thumbnails::-webkit-scrollbar {
+.tl-filmstrip .grid-wrap::-webkit-scrollbar {
   height: 6px;
 }
-.tl-filmstrip .gallery-container::-webkit-scrollbar-thumb,
-.tl-filmstrip .thumbnails::-webkit-scrollbar-thumb {
+.tl-filmstrip .grid-wrap::-webkit-scrollbar-thumb {
   background: #c9d2dc;
   border-radius: 3px;
+}
+.tl-filmstrip .grid-container {
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  gap: 8px !important;
+  width: max-content !important;
 }
 .tl-filmstrip .gallery-item {
   width: 84px !important;
@@ -935,14 +939,14 @@ def _on_translate_cur(src_lang, out_dir, state):
     thread.start()
 
     # 禁用操作 + 弹出模态遮罩（进度条 + 终止按钮，其余控件被遮罩挡住不可点）
-    yield (gr.update(interactive=False), gr.update(interactive=False),
+    yield (gr.update(interactive=False),
            gr.update(visible=True, value=_overlay_html()),
            gr.update(visible=True, value=_bar_html(2)), st,
            gr.update(interactive=False), gr.update(interactive=False),
            gr.update(interactive=False), gr.update(visible=True))
 
     while thread.is_alive():
-        yield (gr.update(interactive=False), gr.update(interactive=False),
+        yield (gr.update(interactive=False),
                gr.update(visible=True, value=_overlay_html()),
                gr.update(visible=True, value=_bar_html(_progress_pct(st, 1))),
                st,
@@ -952,7 +956,8 @@ def _on_translate_cur(src_lang, out_dir, state):
     thread.join()
 
     img, _ = _display_current(st)
-    yield (img, gr.update(visible=False),
+    yield (img,
+           gr.update(visible=False),
            gr.update(visible=False, value=_bar_html(100)), st,
            gr.update(interactive=True), gr.update(interactive=True),
            gr.update(value='译文', interactive=True), gr.update(visible=False))
@@ -983,14 +988,14 @@ def _on_translate_all(src_lang, out_dir, state):
                               args=(st, pipe, img_paths, out_dir), daemon=True)
     thread.start()
 
-    yield (gr.update(interactive=False), gr.update(interactive=False),
+    yield (gr.update(interactive=False),
            gr.update(visible=True, value=_overlay_html()),
            gr.update(visible=True, value=_bar_html(1)), st,
            gr.update(interactive=False), gr.update(interactive=False),
            gr.update(interactive=False), gr.update(visible=True))
 
     while thread.is_alive():
-        yield (gr.update(interactive=False), gr.update(interactive=False),
+        yield (gr.update(interactive=False),
                gr.update(visible=True, value=_overlay_html()),
                gr.update(visible=True, value=_bar_html(_progress_pct(st, total))),
                st,
@@ -1000,7 +1005,8 @@ def _on_translate_all(src_lang, out_dir, state):
     thread.join()
 
     img, _ = _display_current(st)
-    yield (img, gr.update(visible=False),
+    yield (img,
+           gr.update(visible=False),
            gr.update(visible=False, value=_bar_html(100)), st,
            gr.update(interactive=True), gr.update(interactive=True),
            gr.update(value='译文', interactive=True), gr.update(visible=False))
