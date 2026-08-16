@@ -44,10 +44,42 @@ CAL_CSS = """
   --tl-shadow: 0 1px 2px rgba(16, 16, 16, 0.04), 0 4px 12px rgba(16, 16, 16, 0.05);
 }
 body {
-  background: linear-gradient(160deg, #f8fafc 0%, #eef2f7 55%, #e3eaf2 100%);
+  background: linear-gradient(160deg, #f8fafc 0%, #eef2f7 45%, #e2eaf3 100%);
   font-family: Inter, -apple-system, "Segoe UI", "PingFang SC", sans-serif;
 }
-/* 整个应用铺满浏览器可视高度，无滚动 */
+/* ---- 背景装饰美化 ----
+   中性蓝柔和渐变打底 + 四角轻柔径向光晕 + 极淡点阵纹理，
+   丰富空白层次而不喧宾夺主（保持单色克制）。 */
+.gradio-container {
+  position: relative;
+}
+.gradio-container::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background:
+    radial-gradient(600px 400px at 12% -5%, rgba(0, 153, 255, 0.07), transparent 70%),
+    radial-gradient(700px 500px at 105% 8%, rgba(0, 102, 204, 0.06), transparent 70%),
+    radial-gradient(650px 450px at 85% 105%, rgba(0, 153, 255, 0.05), transparent 70%),
+    radial-gradient(500px 380px at 0% 105%, rgba(0, 102, 204, 0.06), transparent 70%);
+}
+.gradio-container::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background-image: radial-gradient(rgba(16, 16, 16, 0.035) 1px, transparent 1px);
+  background-size: 22px 22px;
+  opacity: 0.5;
+}
+
+/* ---- 全视口布局：应用铺满浏览器可视高度，无滚动 ----
+   主行 flex:1 撑满剩余高度；两栏 height:100%。
+   左栏（导入/输出/开始翻译控制模块）高度 = 可视高度；
+   右栏 flex 纵向：图片区 flex:1，切换条固定底部。 */
 html, body {
   height: 100%;
 }
@@ -55,7 +87,7 @@ html, body {
   height: 100vh !important;
   max-width: none !important;
   margin: 0 !important;
-  padding: 12px 20px !important;
+  padding: 14px 22px !important;
   box-sizing: border-box !important;
   display: flex !important;
   flex-direction: column !important;
@@ -92,9 +124,6 @@ html, body {
   box-shadow: var(--tl-shadow) !important;
 }
 
-/* ---- 全视口布局：左右两栏与浏览器可视高度一致 ----
-   主行 flex:1 撑满剩余高度；两栏 height:100%。
-   右栏 flex 纵向：图片区 flex:1，切换条固定在底部。 */
 #tl-main-row {
   flex: 1 1 auto;
   min-height: 0;
@@ -105,7 +134,7 @@ html, body {
   min-height: 0;
 }
 .tl-sidebar {
-  background: #eef1f5 !important;
+  background: rgba(240, 243, 247, 0.9) !important;
   border: 1px solid var(--tl-silver) !important;
   border-radius: var(--tl-radius-card) !important;
   box-shadow: var(--tl-shadow) !important;
@@ -129,8 +158,8 @@ html, body {
 .tl-canvas .gr-image > div {
   border: none !important;
   box-shadow: none !important;
-  border-radius: 12px !important;
-  background: rgba(255, 255, 255, 0.85) !important;
+  border-radius: 14px !important;
+  background: rgba(255, 255, 255, 0.9) !important;
 }
 #tl-image-wrap {
   flex: 1 1 auto !important;
@@ -150,7 +179,7 @@ html, body {
   height: 100% !important;
   object-fit: contain;
 }
-/* 切换页码工具条：紧凑、与文字适配宽度、居中显示 */
+/* 切换页码工具条：按钮宽度适配文字内容面积（以内容为准，非文本框），居中 */
 .tl-toolbar {
   display: flex !important;
   justify-content: center !important;
@@ -164,20 +193,30 @@ html, body {
   flex: 0 0 auto !important;
 }
 .tl-toolbar button {
-  width: auto !important;
+  width: max-content !important;
   min-width: 0 !important;
   padding: 5px 16px !important;
   font-size: 13px !important;
   border-radius: var(--tl-radius-pill) !important;
   white-space: nowrap !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
 }
 .tl-toolbar .tl-page-info {
-  min-width: 64px !important;
-  max-width: 90px !important;
+  width: max-content !important;
+  min-width: 0 !important;
+  padding: 0 6px !important;
   text-align: center !important;
   font-size: 13px !important;
   color: var(--tl-slate) !important;
   flex: 0 0 auto !important;
+}
+.tl-toolbar .tl-page-info input {
+  padding: 0 !important;
+  text-align: center !important;
+  font-size: 13px !important;
+  color: var(--tl-slate) !important;
 }
 /* 输入控件 */
 input, textarea, .wrap, .dropdown {
