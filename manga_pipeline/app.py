@@ -150,7 +150,7 @@ html, body {
   height: 100% !important;
   box-sizing: border-box;
   gap: 8px;
-  overflow: hidden;
+  overflow: visible;
 }
 /* 紧凑侧栏内标签与间距 */
 .tl-sidebar > .gr-block,
@@ -188,17 +188,32 @@ html, body {
 }
 .tl-sidebar .gr-file .file-drop-text,
 .tl-sidebar .file .file-drop-text {
-  font-size: 12px !important;
-  line-height: 1.3 !important;
+  font-size: 10.5px !important;
+  line-height: 1.15 !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  max-width: 100% !important;
 }
 .tl-sidebar .gr-file .upload-icon,
 .tl-sidebar .file .upload-icon,
 .tl-sidebar .gr-file svg,
 .tl-sidebar .file svg {
-  width: 18px !important;
-  height: 18px !important;
-  min-width: 18px !important;
-  min-height: 18px !important;
+  width: 15px !important;
+  height: 15px !important;
+  min-width: 15px !important;
+  min-height: 15px !important;
+  flex: 0 0 auto !important;
+}
+.tl-sidebar .gr-file .file-drop-area,
+.tl-sidebar .gr-file .dropbox,
+.tl-sidebar .file .file-drop-area,
+.tl-sidebar .file .dropbox {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 8px !important;
+  text-align: center !important;
 }
 /* 紧凑输入框与下拉框 */
 .tl-sidebar input[type="text"],
@@ -328,9 +343,12 @@ footer {
   display: none !important;
 }
 
-/* ---- 源语言下拉：仅从列表选择、向下展开、交互感 ----
-   filterable=False 已去除输入过滤；这里强化为清晰的展开式选择器。 */
+/* ---- 源语言下拉：仅从列表选择、强制向下展开、交互感 ----
+   filterable=False 已去除输入过滤；这里强化为清晰的展开式选择器。
+   用 position:relative + 绝对定位 top:100% 强制选项面板向下展开，
+   并覆盖 Gradio 根据剩余空间向上翻转的逻辑。 */
 .tl-sidebar .dropdown {
+  position: relative !important;
   cursor: pointer !important;
   transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
 }
@@ -347,12 +365,19 @@ footer {
   justify-content: space-between !important;
   cursor: pointer !important;
 }
+/* 选项面板强制向下展开：覆盖 JS 计算的上/下定位 */
 .tl-sidebar .dropdown .options {
+  position: absolute !important;
+  top: calc(100% + 4px) !important;
+  bottom: auto !important;
+  left: 0 !important;
+  right: 0 !important;
+  max-height: 220px !important;
+  overflow-y: auto !important;
+  z-index: 3000 !important;
   border: 1px solid var(--tl-silver) !important;
   border-radius: 8px !important;
-  box-shadow: 0 6px 24px rgba(16, 16, 16, 0.10) !important;
-  margin-top: 4px !important;
-  overflow: hidden !important;
+  box-shadow: 0 6px 24px rgba(16, 16, 16, 0.12) !important;
   background: var(--tl-white) !important;
 }
 .tl-sidebar .dropdown .options > div {
