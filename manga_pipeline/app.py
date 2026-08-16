@@ -35,13 +35,6 @@ STAGE_VERBS = ['检测文本位置', '识别文字内容', '机器翻译中', '�
 
 # 空状态 HTML（未导入图片时画布中央引导）
 EMPTY_HTML = '''<div class="tl-empty">
-  <div class="tl-empty-icon">
-    <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#0099ff" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/>
-      <path d="M9 10h6M9 13.5h4"/>
-    </svg>
-  </div>
-  <div class="tl-empty-title">拖入漫画图片，开始翻译</div>
   <div class="tl-empty-sub">支持 <b>PNG / JPG / WEBP / TIFF</b>，可多选或整文件夹导入<br/>源语言：日本語 · English · 한국어　→　简体中文</div>
 </div>'''
 
@@ -116,7 +109,7 @@ html, body {
   display: flex !important;
   flex-direction: column !important;
   color: var(--tl-ink) !important;
-  overflow: hidden;
+  overflow: auto !important;
 }
 /* 顶部标题（无图标），固定高度 */
 .tl-header {
@@ -184,33 +177,32 @@ html, body {
   color: var(--tl-graphite) !important;
   margin-bottom: 4px !important;
 }
-/* ---- 关键：缩小导入图片模块（gr.File）的高度 ----
-   Gradio 默认的 File 拖放区很高（~200px），强制压缩为紧凑条状。 */
+/* ---- 导入图片模块（gr.File）：紧凑条状，文字完整显示 ---- */
 .tl-sidebar .gr-file,
 .tl-sidebar .file,
 .tl-sidebar .wrap {
   min-height: 0 !important;
-  max-height: 72px !important;
+  max-height: 96px !important;
 }
 .tl-sidebar .gr-file {
-  height: 72px !important;
+  height: 88px !important;
 }
 .tl-sidebar .gr-file .file-drop-area,
 .tl-sidebar .gr-file .dropbox,
 .tl-sidebar .file .file-drop-area,
 .tl-sidebar .file .dropbox {
-  min-height: 64px !important;
-  max-height: 72px !important;
+  min-height: 80px !important;
+  max-height: 96px !important;
   padding: 8px 12px !important;
   border-radius: 8px !important;
 }
 .tl-sidebar .gr-file .file-drop-text,
 .tl-sidebar .file .file-drop-text {
-  font-size: 10.5px !important;
-  line-height: 1.15 !important;
-  white-space: nowrap !important;
-  overflow: hidden !important;
-  text-overflow: ellipsis !important;
+  font-size: 12px !important;
+  line-height: 1.4 !important;
+  white-space: normal !important;
+  overflow: visible !important;
+  text-overflow: clip !important;
   max-width: 100% !important;
 }
 .tl-sidebar .gr-file .upload-icon,
@@ -271,7 +263,7 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: center;
-  overflow: hidden;
+  overflow: auto;
 }
 #tl-image-wrap .image-container,
 #tl-image-wrap .image-frame {
@@ -279,8 +271,10 @@ html, body {
   height: 100% !important;
 }
 #tl-image-wrap img {
+  max-width: 100% !important;
+  max-height: 100% !important;
   width: auto !important;
-  height: 100% !important;
+  height: auto !important;
   object-fit: contain;
 }
 /* 切换页码工具条：按钮宽度适配文字内容面积（以内容为准，非文本框），居中 */
@@ -506,7 +500,7 @@ footer {
   z-index: 10002;
 }
 
-/* ---- 空状态：未导入时画布中央引导区 ---- */
+/* ---- 空状态：未导入图片时画布中央的提示文字 ---- */
 #tl-image-wrap {
   position: relative;
 }
@@ -515,35 +509,16 @@ footer {
   inset: 0;
   z-index: 5;
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 12px;
-  border: 1.5px dashed #c9d2dc;
-  border-radius: 14px;
-  background: rgba(255, 255, 255, 0.55);
   pointer-events: none;
 }
-#tl-empty .tl-empty-icon {
-  width: 76px;
-  height: 76px;
-  border-radius: 20px;
-  background: rgba(0, 153, 255, 0.08);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-#tl-empty .tl-empty-title {
-  font-size: 17px;
-  font-weight: 600;
-  color: var(--tl-ink);
-}
 #tl-empty .tl-empty-sub {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 300;
   color: var(--tl-slate);
   text-align: center;
-  line-height: 1.8;
+  line-height: 1.9;
 }
 #tl-empty .tl-empty-sub b {
   font-weight: 500;
