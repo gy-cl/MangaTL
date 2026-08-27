@@ -5,7 +5,7 @@
 - 左侧：导入图片/文件夹、源语言、翻译当前张、翻译全部、原图/译文切换
 - 主区：大图显示 + 缩略图胶片条 + 左右箭头切换 + 页码
 - 翻译：后台线程执行，阶段级进度浮窗(阶段徽章+进度条+中止按钮)；翻译中仅中止键可点
-- 输出：结果落盘到输出目录，并显示翻译后图片
+- 输出：仅中间产物落盘（不自动保存最终译文图）；译文由内存缓存 / 落盘重建显示
 
 启动：python -m manga_pipeline.app
 依赖：gradio（pip install gradio）
@@ -22,7 +22,9 @@ from typing import List, Optional
 import gradio as gr
 
 from .config import PipelineConfig
+from .data_models import Page, TextBlock
 from .pipeline import TranslationPipeline, InterruptedError
+from .renderer import build_renderer
 from .utils import IMAGE_EXTS, load_image
 
 logger = logging.getLogger(__name__)
@@ -621,7 +623,12 @@ footer {
 DEFAULT_STATE = {
     'img_list': [],
     'idx': 0,
-    'results': {},            # img_path -> translated 路径
+    'page_cache': {},         # img_path -> Page（翻译后内存缓存，含 out_img）
+    'pending': None,          # 当前框选待确认状态（阶段3使用）
+    'undo_stack': {},         # img_path -> [补框快照]（阶段4使用）
+    'dirty': {},              # img_path -> bool 是否有未保存改动（阶段4使用）
+    'manual_blocks': {},      # img_path -> manual 块计数（阶段4使用）
+    'out_dir': 'output/',     # 输出目录（落盘重建兜底用）
     'show_original': False,
     'src_lang': '日本語',
     'done': True,
@@ -630,6 +637,17 @@ DEFAULT_STATE = {
     'stage': None,      # 当前阶段 idx（0-4），None=未开始
     'stage_pct': 0.0,
 }
+
+
+def _fresh_state(state=None) -> dict:
+    """复制会话状态，并确保嵌套容器独立（避免污染 DEFAULT_STATE）。"""
+    base = DEFAULT_STATE if state is None else state
+    st = dict(base)
+    st['page_cache'] = dict(st.get('page_cache') or {})
+    st['undo_stack'] = dict(st.get('undo_stack') or {})
+    st['dirty'] = dict(st.get('dirty') or {})
+    st['manual_blocks'] = dict(st.get('manual_blocks') or {})
+    return st
 
 _stop_event = threading.Event()
 
@@ -691,13 +709,19 @@ def _stop_check() -> bool:
 
 
 def _translate_one(pipe: TranslationPipeline, img_path: str,
-                   out_dir: str) -> str:
-    """翻译单张图片，返回翻译后图路径。"""
+                   out_dir: str, st: Optional[dict] = None) -> Page:
+    """翻译单张图片：仅写中间产物（不保存最终译文图），Page 入内存缓存。
+
+    返回翻译后的 Page（含 out_img），供界面实时显示与后续补框使用。
+    """
     page = pipe.load_image(img_path)
     pipe.process(page, stop_callback=_stop_check)
     os.makedirs(out_dir, exist_ok=True)
-    paths = pipe.save_results(page, out_dir)
-    return paths['result']
+    pipe.save_results(page, out_dir, save_result=False)
+    if st is not None:
+        st.setdefault('page_cache', {})[img_path] = page
+    logger.info('翻译完成（仅中间产物）: %s', img_path)
+    return page
 
 
 def _display_current(st):
@@ -708,10 +732,48 @@ def _display_current(st):
     if st.get('show_original'):
         img = load_image(img_path)
     else:
-        translated = st.get('results', {}).get(img_path)
-        img = load_image(translated) if translated and os.path.exists(
-            translated) else load_image(img_path)
+        img = _get_translated_img(st, img_path)
     return img, f'{st["idx"] + 1} / {len(st["img_list"])}'
+
+
+def _get_translated_img(st, img_path):
+    """译文态取图：内存缓存优先，缺失时从磁盘中间产物重建，失败回退原图。"""
+    page = st.get('page_cache', {}).get(img_path)
+    if page is not None and page.out_img is not None:
+        return page.out_img
+    rebuilt = _rebuild_page_from_disk(st, img_path)
+    if rebuilt is not None and rebuilt.out_img is not None:
+        return rebuilt.out_img
+    return load_image(img_path)
+
+
+def _rebuild_page_from_disk(st, img_path):
+    """从 _blocks.json + _inpainted.png 重建 Page 并 render；失败返回 None。
+
+    manual 块以 ``det_model == 'manual'`` 保留在 blk_list 中，随全量 render
+    一并嵌字。重建成功会写回 ``page_cache`` 供后续直接取用。
+    """
+    out_dir = st.get('out_dir') or 'output/'
+    base = os.path.splitext(os.path.basename(img_path))[0]
+    blocks_path = os.path.join(out_dir, base + '_blocks.json')
+    inpainted_path = os.path.join(out_dir, base + '_inpainted.png')
+    if not (os.path.isfile(blocks_path) and os.path.isfile(inpainted_path)):
+        return None
+    try:
+        import json
+        with open(blocks_path, encoding='utf-8') as f:
+            dicts = json.load(f)
+        blk_list = [TextBlock.from_dict(d) for d in dicts]
+        inpainted = load_image(inpainted_path)
+        page = Page(img=load_image(img_path), inpainted=inpainted,
+                    blk_list=blk_list, file_path=img_path)
+        renderer = build_renderer('pil')
+        page.out_img = renderer.render(page)
+    except Exception as e:  # noqa: BLE001
+        logger.warning('从磁盘重建页面失败 %s: %s', img_path, e)
+        return None
+    st.setdefault('page_cache', {})[img_path] = page
+    return page
 
 
 def build_app():
@@ -801,7 +863,7 @@ def build_app():
 def _on_import(import_btn, state):
     """导入图片/文件夹，重置会话。"""
     import gradio as gr
-    st = dict(state or DEFAULT_STATE)
+    st = _fresh_state(state)
     paths = []
     if isinstance(import_btn, list):
         for f in import_btn:
@@ -815,7 +877,12 @@ def _on_import(import_btn, state):
 
     st['img_list'] = paths
     st['idx'] = 0
-    st['results'] = {}
+    # 重置翻译结果与补框会话状态
+    st['page_cache'] = {}
+    st['pending'] = None
+    st['undo_stack'] = {}
+    st['dirty'] = {}
+    st['manual_blocks'] = {}
     st['show_original'] = False
     return (load_image(paths[0]), gr.update(visible=False),
             gr.update(value=list(paths), selected_index=0, visible=True),
@@ -823,14 +890,14 @@ def _on_import(import_btn, state):
 
 
 def _on_src_change(src_lang, state):
-    st = dict(state or DEFAULT_STATE)
+    st = _fresh_state(state)
     st['src_lang'] = src_lang
     return st
 
 
 def _on_prev(state):
     import gradio as gr
-    st = dict(state or DEFAULT_STATE)
+    st = _fresh_state(state)
     if not st['img_list']:
         return gr.update(visible=False), None, st
     st['idx'] = (st['idx'] - 1) % len(st['img_list'])
@@ -842,7 +909,7 @@ def _on_prev(state):
 
 def _on_next(state):
     import gradio as gr
-    st = dict(state or DEFAULT_STATE)
+    st = _fresh_state(state)
     if not st['img_list']:
         return gr.update(visible=False), None, st
     st['idx'] = (st['idx'] + 1) % len(st['img_list'])
@@ -854,7 +921,7 @@ def _on_next(state):
 
 def _on_gallery_select(evt: gr.SelectData, state):
     """点击胶片条缩略图跳转到对应页。"""
-    st = dict(state or DEFAULT_STATE)
+    st = _fresh_state(state)
     idx = getattr(evt, 'index', None)
     if st['img_list'] and isinstance(idx, int) and 0 <= idx < len(st['img_list']):
         st['idx'] = idx
@@ -864,7 +931,7 @@ def _on_gallery_select(evt: gr.SelectData, state):
 
 def _on_view_change(view, state):
     """原图/译文 分段切换。"""
-    st = dict(state or DEFAULT_STATE)
+    st = _fresh_state(state)
     if not st['img_list']:
         return None, st
     st['show_original'] = (view == '原图')
@@ -890,8 +957,7 @@ def _run_worker(st, pipe, img_paths, out_dir):
             st['current'] = i + 1
             st['stage'] = None
             st['stage_pct'] = 0.0
-            translated = _translate_one(pipe, img_path, out_dir)
-            st['results'][img_path] = translated
+            _translate_one(pipe, img_path, out_dir, st)
             st['error'] = ''
     except InterruptedError:
         st['error'] = 'interrupted'
@@ -905,7 +971,7 @@ def _run_worker(st, pipe, img_paths, out_dir):
 def _on_translate_cur(src_lang, out_dir, state):
     """翻译当前张（生成器）。"""
     import gradio as gr
-    st = dict(state or DEFAULT_STATE)
+    st = _fresh_state(state)
     if not st['img_list']:
         yield (None, gr.update(visible=False), gr.update(visible=False), st,
                gr.update(interactive=True), gr.update(interactive=True),
@@ -922,6 +988,7 @@ def _on_translate_cur(src_lang, out_dir, state):
     st['error'] = ''
     st['stage'] = None
     st['stage_pct'] = 0.0
+    st['out_dir'] = out_dir
     img_paths = [st['img_list'][st['idx']]]
 
     thread = threading.Thread(target=_run_worker,
@@ -967,7 +1034,7 @@ def _on_translate_cur(src_lang, out_dir, state):
 def _on_translate_all(src_lang, out_dir, state):
     """翻译全部（生成器）。"""
     import gradio as gr
-    st = dict(state or DEFAULT_STATE)
+    st = _fresh_state(state)
     if not st['img_list']:
         yield (None, gr.update(visible=False), gr.update(visible=False), st,
                gr.update(interactive=True), gr.update(interactive=True),
@@ -982,6 +1049,7 @@ def _on_translate_all(src_lang, out_dir, state):
     _stop_event.clear()
     st['done'] = False
     st['error'] = ''
+    st['out_dir'] = out_dir
     total = len(st['img_list'])
     img_paths = list(st['img_list'])
 
