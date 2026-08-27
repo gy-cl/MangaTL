@@ -26,7 +26,7 @@ from typing import Callable, Optional
 import numpy as np
 
 from .config import PipelineConfig
-from .data_models import Page
+from .data_models import Page, TextBlock
 from .modules import (
     TEXTDETECTORS,
     OCR,
@@ -35,7 +35,7 @@ from .modules import (
     build_module,
 )
 from .renderer import build_renderer
-from .utils import load_image, save_image
+from .utils import clamp_xyxy, load_image, save_image
 
 logger = logging.getLogger(__name__)
 
@@ -238,13 +238,15 @@ class TranslationPipeline:
     # ---------------------------------------------------------------
 
     def save_results(self, page: Page, out_dir: str,
-                     save_mask: bool = True, save_inpainted: bool = True,
-                     save_blocks: bool = True) -> dict:
+                     save_result: bool = True, save_mask: bool = True,
+                     save_inpainted: bool = True, save_blocks: bool = True) -> dict:
         """保存中间产物与最终结果，返回保存路径字典。
 
         Args:
             page: 处理后的 Page。
             out_dir: 输出目录。
+            save_result: 是否写出最终译文图（_translated.png）。False 时仅
+                保存中间产物（蒙版/修复图/文本块 JSON），用于「手动保存」策略。
             save_mask / save_inpainted / save_blocks: 是否保存蒙版/修复图/文本块 JSON。
 
         Returns:
@@ -254,9 +256,10 @@ class TranslationPipeline:
         base = os.path.splitext(os.path.basename(page.file_path or 'page'))[0]
         paths = {'result': '', 'mask': '', 'inpainted': '', 'blocks': ''}
 
-        result_path = os.path.join(out_dir, base + '_translated.png')
-        save_image(page.out_img, result_path)
-        paths['result'] = result_path
+        if save_result:
+            result_path = os.path.join(out_dir, base + '_translated.png')
+            save_image(page.out_img, result_path)
+            paths['result'] = result_path
 
         if save_mask and page.mask is not None:
             mask_path = os.path.join(out_dir, base + '_mask.png')
@@ -278,6 +281,89 @@ class TranslationPipeline:
 
         logger.info('save_results: %s', paths)
         return paths
+
+    # ---------------------------------------------------------------
+    # 手动补框（半自动：单块 OCR -> 翻译 -> 局部抹字 -> 全量嵌字）
+    # ---------------------------------------------------------------
+
+    def add_block(self, page: Page, xyxy: list,
+                  source_lang: Optional[str] = None,
+                  blk: Optional[TextBlock] = None) -> TextBlock:
+        """手动补框：单块 OCR→翻译→append→局部 inpaint→全量重 render。
+
+        Args:
+            page: 数据容器，就地更新 ``blk_list`` / ``inpainted`` / ``out_img``。
+            xyxy: 用户框选区域 ``[x1, y1, x2, y2]``，自动裁剪到图像边界。
+            source_lang: 该块源语言（默认取 ``page.source_lang``）。
+            blk: 已准备好的 ``TextBlock``（如 UI 已完成 OCR/翻译并允许用户
+                修正原文/译文）。提供时跳过 OCR/翻译，仅执行 append + 局部
+                抹字 + 全量嵌字（对应 UI「应用补框」的剩余步骤）。
+
+        Returns:
+            新补的 ``TextBlock``（供 UI 层记录撤销快照）。
+
+        Raises:
+            ValueError: ``page.img`` 为空、框选区域裁剪后为空、或
+                ``blk`` 已存在于 ``page.blk_list``。
+        """
+        if page.img is None:
+            raise ValueError('add_block: page.img 为空，无法补框')
+        h, w = page.img.shape[:2]
+
+        if blk is None:
+            # 从框选坐标新建块
+            x1, y1, x2, y2 = clamp_xyxy(xyxy, w, h)
+            if x2 <= x1 or y2 <= y1:
+                raise ValueError(
+                    f'add_block: 框选区域为空（裁剪后 [{x1}, {y1}, {x2}, {y2}]）')
+            blk = TextBlock(
+                xyxy=[x1, y1, x2, y2],
+                text=[],
+                language=(source_lang or page.source_lang
+                          or self.config.translate_source),
+                det_model='manual',
+            )
+            # 单块 OCR（竖排候选逻辑由 OCR 模块自动兼容）
+            if self.config.stage_enabled(1):
+                try:
+                    self.ocr_engine.run_ocr(page.img, [blk])
+                except Exception as e:  # noqa: BLE001
+                    raise StageError('ocr', 'manual OCR failed') from e
+            # 单块翻译
+            if self.config.stage_enabled(2):
+                try:
+                    self.translator.translate_textblk_lst([blk])
+                except Exception as e:  # noqa: BLE001
+                    raise StageError('translate', 'manual translation failed') from e
+        else:
+            # 使用 UI 已准备好的块（已含用户修正的 text/translation）
+            if any(b is blk for b in page.blk_list):
+                raise ValueError('add_block: 该 blk 已在 page.blk_list 中')
+            blk.clip(w, h)
+            if blk.width <= 0 or blk.height <= 0:
+                raise ValueError(f'add_block: 块区域为空 {blk.xyxy}')
+            if blk.det_model != 'manual':
+                blk.det_model = 'manual'
+
+        # 局部抹字：仅框选区域置 255，以当前抹字底图（无则原图）为基础
+        x1, y1, x2, y2 = blk.xyxy
+        local_mask = np.zeros(page.img.shape[:2], dtype=np.uint8)
+        local_mask[y1:y2, x1:x2] = 255
+        base = page.inpainted if page.inpainted is not None else page.img
+        if self.config.stage_enabled(3):
+            try:
+                page.inpainted = self.inpainter.inpaint(base, local_mask, [blk])
+            except Exception as e:  # noqa: BLE001
+                raise StageError('inpaint', 'manual inpainting failed') from e
+        else:
+            page.inpainted = base.copy()
+
+        # append 后全量重绘（嵌字自动合并新块）
+        page.blk_list.append(blk)
+        self.render(page)
+
+        logger.info('add_block: 完成 %s det_model=%s', blk.xyxy, blk.det_model)
+        return blk
 
     # ---------------------------------------------------------------
     # 辅助
